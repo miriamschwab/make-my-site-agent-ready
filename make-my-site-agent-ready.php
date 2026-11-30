@@ -3,7 +3,7 @@
  * Plugin Name:       Make My Site Agent-Ready
  * Plugin URI:        https://miriamschwab.me/plugins/make-my-site-agent-ready
  * Description:       Makes your WordPress site ready for AI agents: .md URLs, llms.txt, llms-full.txt, an OpenAPI spec, a read-only MCP server, agent-recoverable 404s, security.txt, api-catalog, Agent Skills discovery, an OKF bundle, Link response headers, Content Signals, a TDMRep reservation header, optional JSON-LD structured data (merges into Yoast's own schema when active), and AI crawler rules in robots.txt.
- * Version:           1.75.0
+ * Version:           1.76.0
  * Author:            Miriam Schwab
  * Author URI:        https://miriamschwab.me
  * License:           GPL-2.0-or-later
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MMSAR_VERSION', '1.75.0' );
+define( 'MMSAR_VERSION', '1.76.0' );
 define( 'MMSAR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MMSAR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'MMSAR_PLUGIN_FILE', __FILE__ );
@@ -50,6 +50,7 @@ require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-openapi.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-mcp-arguments.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-about.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-mcp-era.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-mcp-skills.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-mcp.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-webmcp.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-not-found.php';
@@ -57,7 +58,10 @@ require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-auth-md.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-deprecation.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-ai-catalog.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-view.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-search.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-nlweb.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-search.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-regenerate-notice.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-robots-allow.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-structured-data.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-jsonld.php';
@@ -110,6 +114,9 @@ function mmsar_get_feature_keys() {
 		// Off by default: it is the only one of these that answers a question rather than serving a
 		// document, and it adds a public endpoint that runs a query per call.
 		'nlweb'                => false,
+		// Off by default, for the same reason as nlweb: a public search endpoint that runs a query per
+		// call. Cloudflare's Search for Agents contract at /.well-known/search (1.76.0).
+		'agent_search'         => false,
 		// Off: MCP Apps cards for the MCP server's tools. Built to the MCP Apps spec and seen working
 		// in one client (Claude desktop, 2026-10-29); other clients are unchecked, so it waits to be
 		// asked for.
@@ -466,6 +473,8 @@ function mmsar_prevent_canonical_redirect( $redirect_url ) {
 		'/.well-known/api-catalog',
 		'/.well-known/agent-skills/index.json',
 		'/.well-known/agent-skills/' . MMSAR_Agent_Skills::SKILL_NAME . '/SKILL.md',
+		MMSAR_Agent_Search::PATH,
+		'/.well-known/agent-skills/' . MMSAR_Agent_Search::SKILL_NAME . '/SKILL.md',
 	);
 	$indexnow_key = get_option( MMSAR_IndexNow::KEY_OPTION, '' );
 	if ( MMSAR_IndexNow::is_valid_key( $indexnow_key ) ) {
@@ -541,6 +550,8 @@ if ( mmsar_feature_enabled( 'indexnow' ) ) {
 MMSAR_Negotiation_Check::init();
 MMSAR_Link_Check::init();
 MMSAR_Meta_Watch::init();
+MMSAR_Regenerate_Notice::init();
+MMSAR_Agent_Search::init();
 MMSAR_Agent_Log::init();
 MMSAR_Agent_Log_Page::init();
 MMSAR_Agent_Log_Widget::init();
@@ -960,6 +971,10 @@ function mmsar_robots_txt( $output, $is_public ) {
 		$rules .= "\n";
 	}
 
+	// The shared training-preference group, while ai-train is no (2026-11-30). See
+	// MMSAR_Robots_Allow::training_preference_groups().
+	$rules .= MMSAR_Robots_Allow::training_preference_groups( '1' === mmsar_tdm_reservation_value(), $extra );
+
 	return $output . $rules;
 }
 
@@ -1201,6 +1216,7 @@ function mmsar_handle_regenerate() {
 
 	mmsar_bulk_generate();
 	mmsar_flush_generated_documents();
+	MMSAR_Regenerate_Notice::clear();
 
 	wp_safe_redirect(
 		add_query_arg(

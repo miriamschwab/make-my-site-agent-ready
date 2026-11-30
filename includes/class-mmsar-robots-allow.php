@@ -25,6 +25,60 @@ if ( ! defined( 'ABSPATH' ) ) {
 class MMSAR_Robots_Allow {
 
 	/**
+	 * The robots.txt user agent of the shared AI training preference
+	 * (draft-kelley-aipref-training-preference-signal), lower-case as parse_groups() stores agents.
+	 */
+	const TRAINING_PREFERENCE_TOKEN = '__usage_ai-training';
+
+	/**
+	 * The shared training-preference groups, written while the Content Signals `ai-train` value is `no`.
+	 *
+	 * `User-agent: __usage_ai-training` / `Disallow: /` states the site's `ai-train=no` where providers
+	 * that committed to the draft will read it. It is not a crawler: nothing fetches as this agent, and
+	 * an `Allow:` in its group would state a preference *in favour of* training on that path, which is
+	 * why filter() never carves endpoints into it.
+	 *
+	 * Beside it, `User-agent: Google-Extended` / `Allow: /`. Google-Extended covers Gemini's grounding
+	 * as well as its training, and Google says it will honour the shared group from early 2027. Without
+	 * an explicit allow, the group could withdraw the live answers `ai-input=yes` says yes to. The cost,
+	 * said plainly on the settings screen, is that Google keeps training. Left out when the owner's own
+	 * rules already name Google-Extended: two groups for one agent merge (RFC 9309), and an `Allow: /`
+	 * would quietly undo the owner's `Disallow`. Each group is its own block after a blank line, so
+	 * nothing reads them as part of a `User-agent: *` group, which the draft says states no preference.
+	 *
+	 * Derived from `ai_train` the way `tdm-reservation` is; there is no setting of its own. Decision
+	 * *The `__usage_ai-training` group is written when ai-train is no…* (2026-11-30).
+	 *
+	 * @param bool   $declines_training Whether `ai-train` is `no`.
+	 * @param string $extra             The owner's Additional Rules.
+	 * @return string Zero, one or two groups, each followed by a blank line.
+	 */
+	public static function training_preference_groups( $declines_training, $extra ) {
+		if ( ! $declines_training ) {
+			return '';
+		}
+		$out = '';
+		if ( ! self::names_agent( $extra, self::TRAINING_PREFERENCE_TOKEN ) ) {
+			$out .= 'User-agent: ' . self::TRAINING_PREFERENCE_TOKEN . "\nDisallow: /\n\n";
+		}
+		if ( ! self::names_agent( $extra, 'Google-Extended' ) ) {
+			$out .= "User-agent: Google-Extended\nAllow: /\n\n";
+		}
+		return $out;
+	}
+
+	/**
+	 * Whether a block of robots.txt text has a `User-agent:` line naming this agent (case-insensitive).
+	 *
+	 * @param string $text  robots.txt text.
+	 * @param string $agent The user agent token.
+	 * @return bool
+	 */
+	public static function names_agent( $text, $agent ) {
+		return (bool) preg_match( '/^[ \t]*user-agent[ \t]*:[ \t]*' . preg_quote( $agent, '/' ) . '[ \t]*(?:#.*)?\r?$/im', (string) $text );
+	}
+
+	/**
 	 * Adds an Allow line for every advertised endpoint the assembled robots.txt blocks.
 	 *
 	 * Deliberately works on the finished document rather than only on the rules this plugin writes.
@@ -73,6 +127,12 @@ class MMSAR_Robots_Allow {
 			// accident of an SEO plugin's defaults: carving endpoints out of it would reopen part of
 			// the site to exactly the crawlers the owner asked to stay out.
 			if ( $declined && $group['agents'] && ! array_diff( $group['agents'], $declined ) ) {
+				continue;
+			}
+			// The shared training-preference group is not a crawler's access rule. An `Allow:` in it
+			// states a preference in favour of training on that path, so a carve-out there would say
+			// "train on my endpoints". Skipped whoever wrote it.
+			if ( in_array( self::TRAINING_PREFERENCE_TOKEN, $group['agents'], true ) ) {
 				continue;
 			}
 			foreach ( $paths as $path ) {

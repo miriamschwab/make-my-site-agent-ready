@@ -727,66 +727,14 @@ class MMSAR_NLWeb {
 	}
 
 	/**
-	 * Rank this site's content against a query.
+	 * Rank this site's content against a query. Delegates to MMSAR_Search, which
+	 * /.well-known/search shares (1.76.0).
 	 *
 	 * @param string $query The query.
 	 * @return array[] NLWeb result objects.
 	 */
 	private static function search( $query ) {
-		$posts = get_posts(
-			MMSAR_Noindex::exclude(
-				array(
-					'post_type'           => mmsar_get_enabled_post_types(),
-					'post_status'         => 'publish',
-					's'                   => $query,
-					'posts_per_page'      => self::MAX_RESULTS,
-					'has_password'        => false,
-					'ignore_sticky_posts' => true,
-					'no_found_rows'       => true,
-				)
-			)
-		);
-
-		$site    = wp_parse_url( home_url( '/' ), PHP_URL_HOST );
-		$results = array();
-		$rank    = 0;
-		$total   = count( $posts );
-
-		foreach ( $posts as $post ) {
-			++$rank;
-			$url   = get_permalink( $post );
-			$title = html_entity_decode( get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-
-			$excerpt = has_excerpt( $post )
-				? $post->post_excerpt
-				: wp_trim_words( wp_strip_all_tags( strip_shortcodes( $post->post_content ) ), 45, '…' );
-			$excerpt = trim( html_entity_decode( wp_strip_all_tags( $excerpt ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
-
-			$results[] = array(
-				'url'           => $url,
-				'name'          => $title,
-				'site'          => $site,
-				// Rank expressed as a descending score, because that is the shape NLWeb callers sort
-				// on. It reflects WordPress's relevance ordering, not a semantic similarity — there
-				// is no embedding here and a score that implied one would be misleading.
-				'score'         => $total > 0 ? round( 1 - ( ( $rank - 1 ) / max( $total, 1 ) ), 4 ) : 0,
-				'description'   => $excerpt,
-				'schema_object' => array(
-					'@context'      => 'https://schema.org',
-					'@type'         => 'Article',
-					'name'          => $title,
-					'url'           => $url,
-					'datePublished' => get_the_date( 'c', $post ),
-					'dateModified'  => get_the_modified_date( 'c', $post ),
-					'description'   => $excerpt,
-				),
-				// The plugin's own contribution to the shape: the address of this page's Markdown,
-				// so a caller that wants the full text does not have to fetch and strip the HTML.
-				'markdown_url'  => mmsar_feature_enabled( 'markdown' ) ? rtrim( $url, '/' ) . '.md' : null,
-			);
-		}
-
-		return $results;
+		return MMSAR_Search::results( $query, self::MAX_RESULTS );
 	}
 
 	// -------------------------------------------------------------------------

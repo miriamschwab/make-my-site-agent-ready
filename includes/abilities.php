@@ -629,9 +629,9 @@ function mmsar_register_abilities() {
 					),
 					'signal'           => array(
 						'type'        => 'string',
-						'enum'        => array( '', 'signed', 'cloud', 'same_site' ),
+						'enum'        => array( '', 'signed', 'cloud', 'same_site', 'ans' ),
 						'default'     => '',
-						'description' => 'Restrict entries to one browser signal — evidence about browser-shaped traffic that client_type cannot see. "signed" carried a Web Bot Auth signature (claimed, not verified). "cloud" is a browser or HTTP-client request from a published cloud-provider range (named crawlers are not assessed). "same_site" followed a link on this site. When a signal is given and client is left empty, browsers are included, since browsers are what the signals pick out. Read the signals block for what each one can and cannot tell before relying on it. Applies to entries only.',
+						'description' => 'Restrict entries to one browser signal — evidence about browser-shaped traffic that client_type cannot see. "signed" carried a Web Bot Auth signature (claimed, not verified). "cloud" is a browser or HTTP-client request from a published cloud-provider range (named crawlers are not assessed). "same_site" followed a link on this site. "ans" carried an Agent Name Service proof (claimed, not verified; 1.76.0 on). When a signal is given and client is left empty, browsers are included, since browsers are what the signals pick out. Read the signals block for what each one can and cannot tell before relying on it. Applies to entries only.',
 					),
 					'verified'         => array(
 						'type'        => 'string',
@@ -706,12 +706,13 @@ function mmsar_register_abilities() {
 							),
 							'by_client'             => array(
 								'type'                 => 'object',
-								'description'          => 'Signal counts per client type ("crawler", "browser", "http", "unrecorded"), over the whole log. Each carries requests; signed (Web Bot Auth signature present — the claim, not a verification: no key is fetched and no signature is checked, and anything can copy the headers; human browsers never sign); same_site (followed a link on this site, judged from the Referer host; only yes/no is stored) and same_site_recorded (rows carrying that signal at all — it is recorded from 1.48.0, so compute shares over this, not over requests); cloud_network (the stored address is in a published AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode or Vultr range — a fact about the network, not the visitor: cloud-hosted browser agents arrive this way, and so do people on some VPNs and corporate security proxies; Cloudflare WARP, iCloud Private Relay and residential networks are not in the list) with by_cloud_provider; and cloud_partial (a stored network that only partly overlaps a narrower cloud range, so which side the request came from cannot be told). The cloud counts are assessed on browser and http rows (http since 1.55.0, where they tell a hosted script such as axios on AWS from one run on someone\'s own connection) and are zero on crawler and unrecorded rows. They are worked out from the stored address on every read, so they cover rows logged before this signal existed, and a refresh of the bundled ranges re-labels old rows too.',
+								'description'          => 'Signal counts per client type ("crawler", "browser", "http", "unrecorded"), over the whole log. Each carries requests; signed (Web Bot Auth signature present — the claim, not a verification: no key is fetched and no signature is checked, and anything can copy the headers; human browsers never sign); ans (an Agent Name Service proof was present, recorded from 1.76.0 — also a claim, never verified); same_site (followed a link on this site, judged from the Referer host; only yes/no is stored) and same_site_recorded (rows carrying that signal at all — it is recorded from 1.48.0, so compute shares over this, not over requests); cloud_network (the stored address is in a published AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode or Vultr range — a fact about the network, not the visitor: cloud-hosted browser agents arrive this way, and so do people on some VPNs and corporate security proxies; Cloudflare WARP, iCloud Private Relay and residential networks are not in the list) with by_cloud_provider; and cloud_partial (a stored network that only partly overlaps a narrower cloud range, so which side the request came from cannot be told). The cloud counts are assessed on browser and http rows (http since 1.55.0, where they tell a hosted script such as axios on AWS from one run on someone\'s own connection) and are zero on crawler and unrecorded rows. They are worked out from the stored address on every read, so they cover rows logged before this signal existed, and a refresh of the bundled ranges re-labels old rows too.',
 								'additionalProperties' => array(
 									'type'       => 'object',
 									'properties' => array(
 										'requests'      => array( 'type' => 'integer' ),
 										'signed'        => array( 'type' => 'integer' ),
+										'ans'           => array( 'type' => 'integer' ),
 										'same_site'     => array( 'type' => 'integer' ),
 										'same_site_recorded' => array( 'type' => 'integer' ),
 										'cloud_network' => array( 'type' => 'integer' ),
@@ -918,6 +919,10 @@ function mmsar_register_abilities() {
 											'type'        => 'string',
 											'description' => 'The operator a Web Bot Auth signature on this request claims, as an origin such as "https://chatgpt.com"; "(unnamed)" when the signature named none; "" when the request was unsigned or predates 1.48.0. Claimed, not verified.',
 										),
+										'ans_name'        => array(
+											'type'        => 'string',
+											'description' => 'The Agent Name Service name this request claims, such as "ans://v1.0.0.agent.example.com", read from the certificate in an ANS DPoP proof; "(unnamed)" when the proof carried no readable name; "" when there was no ANS proof or the entry predates 1.76.0. Claimed, not verified.',
+										),
 										'cloud_network'   => array(
 											'type'        => array( 'string', 'null' ),
 											'description' => 'On browser and http rows: the cloud provider whose published range holds the stored address ("aws", "gcp", "azure", "oracle", "digitalocean", "linode", "vultr"), "partial" when the stored network only partly overlaps one, or "" for none. Null on crawler and unrecorded rows, where it is not assessed. A fact about the network, not the visitor.',
@@ -1031,7 +1036,7 @@ function mmsar_register_abilities() {
 				// The raw columns are carried inside `signals`, in their reported shape; drop the
 				// storage-shaped copies so an entry has one answer to each question.
 				foreach ( $entries as $i => $entry ) {
-					unset( $entries[ $i ]['signature_agent'], $entries[ $i ]['same_site'] );
+					unset( $entries[ $i ]['signature_agent'], $entries[ $i ]['ans_name'], $entries[ $i ]['same_site'] );
 				}
 				$result['entries']  = $entries;
 				$result['returned'] = count( $entries );

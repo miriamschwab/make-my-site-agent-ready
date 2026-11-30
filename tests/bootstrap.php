@@ -31,5 +31,6 @@ require_once dirname( __DIR__ ) . '/includes/class-mmsar-link-check.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-mcp-arguments.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-about.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-mcp-era.php';
+require_once dirname( __DIR__ ) . '/includes/class-mmsar-mcp-skills.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-mcp.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-webmcp.php';

@@ -153,7 +153,7 @@ class MMSAR_Agent_Insights {
 		),
 		'commerce'    => array(
 			'label'    => 'Agentic commerce (ACP, UCP)',
-			'paths'    => array( '/.well-known/ucp' ),
+			'paths'    => array( '/.well-known/ucp', '/.well-known/acp.json' ),
 			'prefixes' => array( '/agentic_commerce/', '/checkout_sessions' ),
 			'feature'  => '',
 			'note'     => 'Checkout protocols for shops, so agents can buy on a shopper\'s behalf. Only relevant if you sell online, and then it comes from your store plugin, not this one.',
