@@ -281,7 +281,8 @@ final class BotWatchNovember10Test extends TestCase {
 			'Claude-SearchBot from the new /20'    => array( 'Claude-SearchBot', '153.61.208.17', '', array(), 'failed' ),
 			// OpenAI's added /27 in chatgpt-user.json.
 			'ChatGPT-User, added /27'              => array( 'ChatGPT-User', '51.57.158.100', '', array(), 'verified' ),
-			'ChatGPT-User, just past it'           => array( 'ChatGPT-User', '51.57.158.128', '', array(), 'failed' ),
+			// 51.57.158.128/27 joined both OpenAI lists on 2026-11-25, so "just past" moved on.
+			'ChatGPT-User, just past it'           => array( 'ChatGPT-User', '51.57.158.200', '', array(), 'failed' ),
 		);
 	}
 

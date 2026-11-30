@@ -201,7 +201,7 @@ final class CrawlerCategoryTest extends TestCase {
 			'verifier-only name'         => array( 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'search-engine' ),
 			'linkup.com impostor has no category' => array( 'LinkUpBot (job aggregator; linkup.com)', '' ),
 			'browser has no category'    => array( 'Mozilla/5.0 (Macintosh) Chrome/140', '' ),
-			'OWLer is held, not recognised' => array( 'OWLer', '' ),
+			'OWLer, recognised 1.76.0'      => array( 'OWLer', 'search-engine' ),
 
 			// Added 1.46.0. Raw shapes are the ones actually stored before recognition.
 			'CensysInspect, raw'               => array( '(compatible; CensysInspect/1.1; +https://about.censys.io/)', 'scanner' ),

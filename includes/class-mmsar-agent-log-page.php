@@ -360,7 +360,7 @@ class MMSAR_Agent_Log_Page {
 		// them in the site's timezone, and a bare "logged_at" would leave a reader comparing an
 		// exported row against the screen with no way to tell which one they were holding.
 		// Appended, never reordered: the column order is documented and something is parsing it.
-		fputcsv( $handle, array( 'logged_at_utc', 'agent', 'surface', 'detail', 'ip', 'verified', 'verified_at_utc', 'client_type', 'signature_agent', 'same_site', 'cloud_network', 'arguments', 'user_agent' ) );
+		fputcsv( $handle, array( 'logged_at_utc', 'agent', 'surface', 'detail', 'ip', 'verified', 'verified_at_utc', 'client_type', 'signature_agent', 'same_site', 'cloud_network', 'arguments', 'user_agent', 'ans_name' ) );
 
 		$cursor = 0;
 		do {
@@ -384,6 +384,7 @@ class MMSAR_Agent_Log_Page {
 						self::csv_cell( null === $signals['cloud_network'] ? '' : $signals['cloud_network'] ),
 						self::csv_cell( isset( $row['arguments'] ) ? $row['arguments'] : '' ),
 						self::csv_cell( isset( $row['ua_full'] ) ? $row['ua_full'] : '' ),
+						self::csv_cell( $signals['ans_name'] ),
 					)
 				);
 				$cursor = (int) $row['id'];
@@ -693,6 +694,7 @@ class MMSAR_Agent_Log_Page {
 				$captured ? $captured : __( 'unknown', 'make-my-site-agent-ready' )
 			),
 			MMSAR_Agent_Log_Signals::SAME_SITE => __( 'The request followed a link on this site, judged from the Referer. Only yes or no is kept, never the address it came from. Recorded from 1.48.0 onwards.', 'make-my-site-agent-ready' ),
+			MMSAR_Agent_Log_Signals::ANS       => __( 'The request carried an Agent Name Service proof: a DPoP header with the claim ANS requires, and the agent\'s ans:// name read from the certificate inside it. Nothing is checked, so this is a claim, not proof. Recorded from 1.76.0 onwards, to see whether any agent sends ANS proofs at all.', 'make-my-site-agent-ready' ),
 		);
 	}
 
@@ -762,6 +764,7 @@ class MMSAR_Agent_Log_Page {
 			$signal_totals[ MMSAR_Agent_Log_Signals::SIGNED ]    += $counts['signed'];
 			$signal_totals[ MMSAR_Agent_Log_Signals::CLOUD ]     += $counts['cloud_network'];
 			$signal_totals[ MMSAR_Agent_Log_Signals::SAME_SITE ] += $counts['same_site'];
+			$signal_totals[ MMSAR_Agent_Log_Signals::ANS ]       += $counts['ans'];
 		}
 		$signal_opts = array();
 		foreach ( MMSAR_Agent_Log_Signals::signals() as $sig ) {
@@ -2349,6 +2352,12 @@ class MMSAR_Agent_Log_Page {
 			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr__( 'Carried a Web Bot Auth signature. Not verified: this is what the request claims.', 'make-my-site-agent-ready' ) . '">'
 				/* translators: %s: host the signature claims to come from */
 				. esc_html( sprintf( __( 'Signed, claims %s', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_Signals::signature_agent_label( $signals['signature_agent'] ) ) )
+				. '</span>';
+		}
+		if ( '' !== $signals['ans_name'] ) {
+			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr__( 'Carried an Agent Name Service proof (a DPoP header with ANS claims). Not verified: this is what the request claims.', 'make-my-site-agent-ready' ) . '">'
+				/* translators: %s: the ANS name the request claims, such as ans://v1.0.0.agent.example.com */
+				. esc_html( sprintf( __( 'ANS, claims %s', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_Signals::ans_name_label( $signals['ans_name'] ) ) )
 				. '</span>';
 		}
 		if ( null !== $signals['cloud_network'] && '' !== $signals['cloud_network'] ) {

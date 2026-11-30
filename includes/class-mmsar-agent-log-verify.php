@@ -313,6 +313,10 @@ class MMSAR_Agent_Log_Verify {
 		// and forward-confirmed the same day, so it gets google.com only.
 		'Google-InspectionTool'               => array( 'googlebot.com', 'google.com' ),
 		'Google-Structured-Data-Testing-Tool' => array( 'google.com' ),
+		// Added 1.76.0. LargerIO — https://larger.io/bot: the hostname must end in .larger.io and
+		// resolve back to the same address. The logged address 51.38.13.188 reversed to
+		// srv1-2.larger.io and forward-confirmed on 2026-11-30 (Cloudflare's resolver).
+		'LargerioBot'                         => array( 'larger.io' ),
 	);
 
 	/**

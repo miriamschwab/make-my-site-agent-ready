@@ -61,7 +61,7 @@ class MMSAR_MCP_Era {
 	/**
 	 * Methods whose results carry caching hints in 2026-07-28.
 	 */
-	const CACHEABLE = array( 'server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read' );
+	const CACHEABLE = array( 'server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'resources/read', 'skills/list', 'skills/get' );
 
 	/**
 	 * Methods whose `Mcp-Name` header must mirror a body field, and which field.

@@ -391,6 +391,38 @@ class MMSAR_MCP {
 			case 'resources/read':
 				$result = self::read_resource( $params );
 				break;
+			case 'skills/list':
+			case 'skills/get':
+				// A 2026-07-28 extension, so answered only in that era and only while skills are on;
+				// otherwise it is an unknown method, as before (1.76.0).
+				$skills = $modern ? MMSAR_MCP_Skills::skills() : array();
+				if ( ! $skills ) {
+					if ( $is_notification ) {
+						return null;
+					}
+					if ( $modern ) {
+						self::$status = 404;
+					}
+					return self::rpc_error( $id, -32601, 'Unknown method: ' . $method );
+				}
+				if ( 'skills/list' === $method ) {
+					// At most a handful of skills, so one page: `cursor` is ignored and no
+					// nextCursor is sent.
+					$result = MMSAR_MCP_Skills::list_result( $skills );
+					break;
+				}
+				$name = MMSAR_MCP_Skills::name_from_uri( isset( $params['uri'] ) ? $params['uri'] : null, $skills );
+				if ( null === $name ) {
+					return self::rpc_error( $id, -32602, 'Unknown skill URI.' );
+				}
+				$result = array( 'skill' => MMSAR_MCP_Skills::entry( $name, $skills[ $name ] ) );
+				break;
+			case 'resources/templates/list':
+				// The server has no URI templates, but the method belongs to the resources
+				// capability it declares, so an empty list is the honest answer rather than
+				// "method not found" (mocop-crawler asked for it on 2026-11-27).
+				$result = array( 'resourceTemplates' => array() );
+				break;
 			case 'prompts/list':
 				$result = array( 'prompts' => array() );
 				break;
@@ -440,6 +472,11 @@ class MMSAR_MCP {
 			$capabilities['extensions'] = array(
 				'io.modelcontextprotocol/ui' => array( 'mimeTypes' => array( self::UI_MIME ) ),
 			);
+		}
+		// Agent Skills over MCP (1.76.0). An empty object: each skill is one file, so no
+		// directoryRead. The extension requires the resources capability, declared above.
+		if ( MMSAR_MCP_Skills::skills() ) {
+			$capabilities['extensions'][ MMSAR_MCP_Skills::EXTENSION ] = new stdClass();
 		}
 
 		$site_name = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
@@ -514,6 +551,12 @@ class MMSAR_MCP {
 	private static function log_detail( $method, $params ) {
 		$method = mb_substr( '' === $method ? '(none)' : $method, 0, 60 );
 
+		// skills/get names the skill it loaded, bounded like tool names: a served skill or a placeholder.
+		if ( 'skills/get' === $method ) {
+			$name = MMSAR_MCP_Skills::name_from_uri( isset( $params['uri'] ) ? $params['uri'] : null, MMSAR_MCP_Skills::skills() );
+			return $method . ': ' . ( null === $name ? '(unknown skill)' : $name );
+		}
+
 		if ( 'tools/call' !== $method || ! isset( $params['name'] ) || ! is_string( $params['name'] ) ) {
 			return $method;
 		}
@@ -557,6 +600,9 @@ class MMSAR_MCP {
 			$current = array();
 			foreach ( self::resources() as $resource ) {
 				$current[ self::ui_template_base( $resource['uri'] ) ] = $resource['uri'];
+			}
+			foreach ( array_keys( MMSAR_MCP_Skills::skills() ) as $skill_name ) {
+				$current[ MMSAR_MCP_Skills::uri( $skill_name ) ] = MMSAR_MCP_Skills::uri( $skill_name );
 			}
 			return self::resource_log_argument( isset( $params['uri'] ) ? $params['uri'] : '', $current );
 		}
@@ -660,6 +706,10 @@ class MMSAR_MCP {
 		}
 		$lines[] = '';
 		$lines[] = 'Start with `search_content` when you have a topic, or `list_content` when you want to see what is here. Both take an optional `topic` (a category or tag slug, listed by `get_site_overview`) and return URLs; pass one to `get_content` to read the full text as Markdown. Do not fetch the site\'s HTML pages — `get_content` returns the same content already parsed. For who runs the site and how to reach them, call `get_about`.';
+		if ( MMSAR_MCP_Skills::skills() ) {
+			$lines[] = '';
+			$lines[] = 'For step-by-step guidance on researching this site and citing it, load the `' . MMSAR_MCP_Skills::RESEARCH . '` skill.';
+		}
 		$lines[] = '';
 		$lines[] = 'Everything here is public and already published. There is no draft or private content behind this server, and nothing here can modify the site.';
 
@@ -1466,6 +1516,13 @@ class MMSAR_MCP {
 	 */
 	private static function read_resource( $params ) {
 		$uri = isset( $params['uri'] ) ? (string) $params['uri'] : '';
+
+		// A skill file (1.76.0): generated here, never fetched. Reading it does not activate it.
+		$skills = MMSAR_MCP_Skills::skills();
+		$skill  = MMSAR_MCP_Skills::name_from_uri( $uri, $skills );
+		if ( null !== $skill ) {
+			return MMSAR_MCP_Skills::read_result( $skill, $skills[ $skill ] );
+		}
 
 		// ui:// templates are generated here rather than fetched — they have no HTTP address, and
 		// wp_remote_get() on a ui:// scheme would simply fail. Any fingerprint is accepted and the

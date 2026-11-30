@@ -2,6 +2,21 @@
 
 All notable changes to Make My Site Agent-Ready.
 
+## 1.76.0 — 2026-11-30
+
+- New: Search for Agents. Switch it on and the site answers searches at /.well-known/search in the shape of Cloudflare's Search for Agents (GET with `q`, or the new QUERY method), returning Markdown: one section per page with its URL, title, Markdown address and summary. Every page gets the four agent:* meta tags pointing at it, and your Markdown files get a matching agent: block. It is keyword search over WordPress, and the tags say so. If your site is on Cloudflare and you turn on Cloudflare's own version, the plugin notices and stops printing its tags (or choose who answers yourself). Off by default.
+- New: a "Your Markdown files need regenerating" notice, with a Regenerate now button, on every admin screen whenever a setting changes what goes into your stored Markdown (the summary settings, the Content Root Selector, the post types, Search for Agents). It stays until you regenerate, and lists every reason at once. On a multisite network, press it on each site.
+- New: the MCP server serves an Agent Skill, research-site-content, to clients that load skills from MCP servers (Claude and Claude Code). It tells an agent how to search, read and cite the site with the server's tools. It follows the Agent Skills switch and needs the MCP server on. In Claude Code it loads with a Claude.ai account (Pro or Max), not with an API key.
+- New: when AI Train is set to No, robots.txt also states it in the shared AI training group (User-agent: __usage_ai-training), which Microsoft, OpenAI and Anthropic have said they will read, next to a group allowing Google-Extended so Gemini answers keep working. Google can't yet separate training from those answers, so Google still trains; the setting says so. If your own robots.txt rules name Google-Extended, yours apply.
+- New: the Agent Log records Agent Name Service (ANS) identity claims: the agent's ans:// name, read from the proof it sends. Like Web Bot Auth signatures, it is a claim and is never verified. Filter by it under Signals, or see it in the CSV export and the get-agent-log ability.
+- New: seven more bots are recognised in the Agent Log, each with a category. Verified by reverse DNS: LargerioBot (SEO tool). Recognised only: mocop-crawler (AI search), PineWebBot and OWLer (search engines), AcumonDomainAssurance (scanner), MonolithCrawler and BoehmBot (other). Press Re-check on the Agent Log to give their earlier visits a verdict.
+- Changed: OpenAI's address lists refreshed (2026-11-30): ChatGPT-User gains 2,080 addresses and the ChatGPT connector list changes by 2,084 added and 24 withdrawn. No request already in this site's log changes verdict.
+- Changed: the cloud-provider address list behind the Agent Log's Cloud network signal is refreshed (2026-11-30). Azure's own list grew the most, so some older rows may now show a cloud label. It's a label, never a verdict.
+- Changed: the MCP server answers resources/templates/list with an empty list instead of an error.
+- Changed: Agent Insights counts requests for /.well-known/acp.json, the Agentic Commerce Protocol discovery file, under agentic commerce.
+- Fixed: /ask gave the home page's Markdown address as the site address plus .md; it now gives /index.md.
+- Tested with WordPress 7.2.
+
 ## 1.75.0 — 2026-11-23
 
 - New: Google-Agent, the browser Google runs when a person asks one of its agents to do something on the web, is recognised and checked against the addresses Google publishes for it (IPv4 and IPv6). Its visits count as an AI assistant's, never as a person's page view, even though it looks like an ordinary Chrome.

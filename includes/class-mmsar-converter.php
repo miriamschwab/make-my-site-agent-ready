@@ -21,7 +21,7 @@ class MMSAR_Converter {
 	 *
 	 * @var string[]
 	 */
-	const CORE_FRONTMATTER_KEYS = array( 'title', 'date', 'modified', 'author', 'url', 'markdown_url', 'type', 'excerpt', 'description', 'categories', 'tags' );
+	const CORE_FRONTMATTER_KEYS = array( 'title', 'date', 'modified', 'author', 'url', 'markdown_url', 'type', 'excerpt', 'description', 'categories', 'tags', 'agent' );
 
 	/**
 	 * Convert post.
@@ -176,6 +176,14 @@ class MMSAR_Converter {
 		$extra = apply_filters( 'mmsar_frontmatter', array(), $post );
 		$lines = array_merge( $lines, self::extra_frontmatter_lines( $extra ) );
 
+		// Search for Agents (1.76.0): the same four fields as the agent:* meta tags, as an `agent:`
+		// mapping, the way Cloudflare's Markdown for Agents writes them. Written while the feature is
+		// on whoever answers, because WordPress serves these files itself and Cloudflare only adds the
+		// block to Markdown it converts. Stored with the post, so a change raises the regenerate notice.
+		if ( class_exists( 'MMSAR_Agent_Search' ) ) {
+			$lines = array_merge( $lines, self::agent_frontmatter_lines( MMSAR_Agent_Search::fields() ) );
+		}
+
 		$lines[] = '---';
 		$lines[] = '';
 
@@ -275,6 +283,25 @@ class MMSAR_Converter {
 	public static function description_line( $description ) {
 		$escaped = self::yaml_line( wp_strip_all_tags( $description ) );
 		return '' === $escaped ? '' : 'description: "' . $escaped . '"';
+	}
+
+	/**
+	 * The `agent:` front matter mapping. Pure.
+	 *
+	 * @param array<string, string> $fields Field => value, from MMSAR_Agent_Search::fields().
+	 * @return string[] YAML lines, or none for no fields.
+	 */
+	public static function agent_frontmatter_lines( array $fields ) {
+		if ( ! $fields ) {
+			return array();
+		}
+		$lines = array( 'agent:' );
+		foreach ( array( 'instructions', 'endpoint', 'method', 'documentation' ) as $key ) {
+			if ( isset( $fields[ $key ] ) && '' !== (string) $fields[ $key ] ) {
+				$lines[] = '  ' . $key . ': "' . self::escape_yaml( (string) $fields[ $key ] ) . '"';
+			}
+		}
+		return $lines;
 	}
 
 	/**

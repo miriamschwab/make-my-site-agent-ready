@@ -193,6 +193,10 @@ class MMSAR_Admin {
 				__( 'NLWeb /ask endpoint', 'make-my-site-agent-ready' ),
 				__( 'Answers questions about your site at /ask, in Microsoft\'s NLWeb shape, with optional SSE streaming — plus a Schema Map at /schema-map.xml listing your RSS feed, and a Schemamap directive in robots.txt (for Yoast SEO\'s map too, when its schema aggregation endpoint is on). Retrieval only: it returns ranked pages from your site, not a generated answer, and says so in every response. Off by default, because unlike the documents above it runs a query on each call.', 'make-my-site-agent-ready' ),
 			),
+			'agent_search'         => array(
+				__( 'Search for Agents (/.well-known/search)', 'make-my-site-agent-ready' ),
+				__( 'Answers searches at /.well-known/search in the shape of Cloudflare\'s Search for Agents, and adds agent:* tags to every page (and an agent: block to your Markdown) so agents find it instead of crawling page by page. This is Cloudflare\'s convention, not a standard, and it is keyword search over WordPress, not Cloudflare\'s semantic index. If your site is on Cloudflare and you turn on Cloudflare\'s own version, the plugin steps aside. Off by default, because it runs a query on each call.', 'make-my-site-agent-ready' ),
+			),
 			'jsonld'               => array(
 				__( 'JSON-LD for each page (.jsonld)', 'make-my-site-agent-ready' ),
 				__( 'Serves each page\'s structured data on its own at the page\'s address plus .jsonld (for example /about.jsonld), as application/ld+json that any site can fetch, and points to it from the page with a rel="alternate" link and header. The graph is the one the page already embeds: Yoast SEO\'s, with this plugin\'s Markdown pointer when Structured Data is on below. Agents get it without parsing your HTML. A JSON-LD block your theme or another plugin prints by itself, outside Yoast\'s graph, is not included. Pages with no structured data get no link. Off by default, because it builds the graph on each request and few agents ask for it yet.', 'make-my-site-agent-ready' ),
@@ -215,7 +219,7 @@ class MMSAR_Admin {
 			),
 			'agent_skills'         => array(
 				__( 'Agent Skills discovery', 'make-my-site-agent-ready' ),
-				__( 'Publishes an Agent Skills index at /.well-known/agent-skills/ describing how agents can work with this site.', 'make-my-site-agent-ready' ),
+				__( 'Publishes an Agent Skills index at /.well-known/agent-skills/ describing how agents can work with this site. While the MCP server is on, it also serves a research-site-content skill from the MCP server itself, which Claude and Claude Code load when a task calls for it. In Claude Code it needs a Claude.ai account (Pro or Max); with an API key, skills from MCP servers don\'t load.', 'make-my-site-agent-ready' ),
 			),
 			'tdmrep'               => array(
 				__( 'TDM reservation (TDMRep)', 'make-my-site-agent-ready' ),
@@ -377,6 +381,9 @@ class MMSAR_Admin {
 			}
 			if ( 'nlweb' === $key && mmsar_feature_enabled( 'nlweb' ) ) {
 				self::render_schemamap_robots_field();
+			}
+			if ( MMSAR_Agent_Search::FEATURE === $key && MMSAR_Agent_Search::enabled() ) {
+				MMSAR_Agent_Search::render_settings();
 			}
 
 			// Action links under the description: a live "View" link to the served file (only when the
@@ -1396,6 +1403,16 @@ class MMSAR_Admin {
 			'mmsar_structured_data'
 		);
 
+		// Who answers Search for Agents (1.76.0).
+		register_setting(
+			'mmsar_settings_group',
+			MMSAR_Agent_Search::PROVIDER_OPTION,
+			array(
+				'sanitize_callback' => array( 'MMSAR_Agent_Search', 'sanitize_provider' ),
+				'default'           => 'auto',
+			)
+		);
+
 		// security.txt settings.
 		register_setting(
 			'mmsar_settings_group',
@@ -1525,20 +1542,9 @@ class MMSAR_Admin {
 			$new[ $field ] = isset( $sanitized[ $key ] ) ? '1' === $sanitized[ $key ] : mmsar_frontmatter_includes( $field );
 		}
 
-		$changed = false;
-		foreach ( $new as $field => $on ) {
-			if ( mmsar_frontmatter_includes( $field ) !== $on ) {
-				$changed = true;
-			}
-		}
-		if ( $changed && ! in_array( 'mmsar_frontmatter_regenerate', $queued, true ) ) {
-			add_settings_error(
-				'llmmd_settings',
-				'mmsar_frontmatter_regenerate',
-				__( 'The summary settings changed. Markdown that already exists keeps its old frontmatter until you press Regenerate All at the bottom of this page, or until each post is next saved.', 'make-my-site-agent-ready' ),
-				'info'
-			);
-		}
+		// A change to either switch is recorded by MMSAR_Regenerate_Notice (update_option_llmmd_settings),
+		// whose notice stays up with a Regenerate now button until the files are rebuilt (1.76.0). It
+		// replaced the one-shot message this function used to queue.
 
 		$has_summary = $new['excerpt'] || ( $new['description'] && mmsar_has_description_source() );
 		if ( ! $has_summary && ! in_array( 'mmsar_frontmatter_no_summary', $queued, true ) ) {
@@ -1741,7 +1747,7 @@ class MMSAR_Admin {
 			),
 			'ai_train' => array(
 				__( 'AI Train', 'make-my-site-agent-ready' ),
-				__( 'Allow this content to be included in a model training corpus.', 'make-my-site-agent-ready' ),
+				__( 'Allow this content to be included in a model training corpus. When this is No, robots.txt also gets the shared AI training group (User-agent: __usage_ai-training, Disallow: /), which Microsoft, OpenAI and Anthropic have said they will read, plus a group allowing Google-Extended. Google can\'t yet separate training from the live Gemini answers that AI Input says yes to, so Google keeps training on this site. If your own robots.txt rules below name Google-Extended, the plugin leaves that group out and yours applies.', 'make-my-site-agent-ready' ),
 			),
 		);
 

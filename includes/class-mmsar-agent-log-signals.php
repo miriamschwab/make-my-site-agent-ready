@@ -45,6 +45,22 @@ class MMSAR_Agent_Log_Signals {
 	const SIGNED    = 'signed';
 	const CLOUD     = 'cloud';
 	const SAME_SITE = 'same_site';
+	const ANS       = 'ans';
+
+	/**
+	 * Stored ans_name value for an ANS proof whose certificate named no readable `ans://` URI.
+	 */
+	const ANS_UNNAMED = '(unnamed)';
+
+	/**
+	 * Longest stored ans_name value; the column is varchar(190).
+	 */
+	const ANS_MAX = 190;
+
+	/**
+	 * Longest DPoP header read. A proof with a certificate is a few kilobytes.
+	 */
+	const DPOP_MAX = 16384;
 
 	/**
 	 * Stored signature_agent value for a Web Bot Auth signature that named no usable operator: the
@@ -75,7 +91,7 @@ class MMSAR_Agent_Log_Signals {
 	 * @return string[]
 	 */
 	public static function signals() {
-		return array( self::SIGNED, self::CLOUD, self::SAME_SITE );
+		return array( self::SIGNED, self::CLOUD, self::SAME_SITE, self::ANS );
 	}
 
 	/**
@@ -90,6 +106,8 @@ class MMSAR_Agent_Log_Signals {
 				return __( 'Signed (unverified)', 'make-my-site-agent-ready' );
 			case self::CLOUD:
 				return __( 'Cloud network', 'make-my-site-agent-ready' );
+			case self::ANS:
+				return __( 'ANS claim (unverified)', 'make-my-site-agent-ready' );
 			case self::SAME_SITE:
 				return __( 'Came from a link here', 'make-my-site-agent-ready' );
 			default:
@@ -473,13 +491,14 @@ class MMSAR_Agent_Log_Signals {
 	 * The cloud signal is assessed only where cloud_assessed() says so: browser and HTTP-client rows.
 	 *
 	 * @param array $row Stored row.
-	 * @return array{signature_agent: string, cloud_network: ?string, same_site: ?bool}
+	 * @return array{signature_agent: string, ans_name: string, cloud_network: ?string, same_site: ?bool}
 	 */
 	public static function for_row( $row ) {
 		$client = isset( $row['client_type'] ) ? (string) $row['client_type'] : '';
 		$same   = isset( $row['same_site'] ) && '' !== (string) $row['same_site'] ? ( 1 === (int) $row['same_site'] ) : null;
 		return array(
 			'signature_agent' => isset( $row['signature_agent'] ) ? (string) $row['signature_agent'] : '',
+			'ans_name'        => isset( $row['ans_name'] ) ? (string) $row['ans_name'] : '',
 			'cloud_network'   => self::cloud_assessed( $client ) ? self::cloud_network( isset( $row['ip'] ) ? (string) $row['ip'] : '' ) : null,
 			'same_site'       => $same,
 		);
@@ -527,6 +546,127 @@ class MMSAR_Agent_Log_Signals {
 			$rows[ $i ]['signals'] = self::for_row( (array) $row );
 		}
 		return $rows;
+	}
+
+	// -------------------------------------------------------------------------
+	// Agent Name Service claims (1.76.0)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * What the current request's ANS proof claims, as it will be stored.
+	 *
+	 * @return string '' when there is no ANS proof, ANS_UNNAMED, or the claimed `ans://` name.
+	 */
+	public static function request_ans_name() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading a request header for a log annotation, not a state change.
+		if ( ! isset( $_SERVER['HTTP_DPOP'] ) ) {
+			return '';
+		}
+		// Not through header(): a proof that carries its certificate runs past that 2,000-character
+		// cap. ans_name_from_dpop() accepts only the JWT character set, so nothing else gets through.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated against the compact JWS character set in ans_name_from_dpop(), and only a parsed, pattern-checked name is ever stored.
+		return self::ans_name_from_dpop( wp_unslash( (string) $_SERVER['HTTP_DPOP'] ) );
+	}
+
+	/**
+	 * The Agent Name Service name a DPoP proof claims, reduced to the value this log stores.
+	 *
+	 * ANS-6 sends its application-layer proof as an RFC 9449 `DPoP` header. A plain OAuth client
+	 * sends one too, so the header alone means nothing: an ANS proof is told apart by the
+	 * `ans_content_digest` claim ANS-6 requires in its payload. The name is not in the proof. It is
+	 * the `ans://` URI in the subjectAltName of the certificate the proof carries in `x5c`, which is
+	 * read here without checking the signature, the chain, or the transparency log. A proof whose
+	 * certificate can't be read, or names no `ans://` URI, is stored as ANS_UNNAMED so it still
+	 * counts as a claim.
+	 *
+	 * Deliberately not a verifier, for the reason Web Bot Auth signatures aren't verified: checking
+	 * needs outbound fetches the plugin doesn't make. Nothing may treat the result as an identity.
+	 * Decision *ANS proofs are recorded as claims in the Agent Log…* (2026-11-30).
+	 *
+	 * @param string $dpop DPoP header value (a compact JWS).
+	 * @return string '' when not an ANS proof, ANS_UNNAMED, or a name such as `ans://v1.0.0.agent.example.com`.
+	 */
+	public static function ans_name_from_dpop( $dpop ) {
+		$dpop = trim( (string) $dpop );
+		if ( '' === $dpop || strlen( $dpop ) > self::DPOP_MAX ) {
+			return '';
+		}
+		if ( 1 !== preg_match( '/\A([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]*\z/', $dpop, $parts ) ) {
+			return '';
+		}
+		$header  = json_decode( (string) self::base64url_decode( $parts[1] ), true );
+		$payload = json_decode( (string) self::base64url_decode( $parts[2] ), true );
+		if ( ! is_array( $header ) || ! is_array( $payload ) || ! array_key_exists( 'ans_content_digest', $payload ) ) {
+			return '';
+		}
+		$cert = isset( $header['x5c'] ) && is_array( $header['x5c'] ) && isset( $header['x5c'][0] ) && is_string( $header['x5c'][0] )
+			? $header['x5c'][0]
+			: '';
+		$name = self::ans_name_from_certificate( $cert );
+		return '' === $name ? self::ANS_UNNAMED : $name;
+	}
+
+	/**
+	 * The first `ans://` URI in a certificate's subjectAltName, lowercased, or ''.
+	 *
+	 * @param string $x5c One `x5c` entry: standard Base64 of a DER certificate.
+	 * @return string
+	 */
+	public static function ans_name_from_certificate( $x5c ) {
+		if ( '' === $x5c || strlen( $x5c ) > self::DPOP_MAX || ! function_exists( 'openssl_x509_parse' ) ) {
+			return '';
+		}
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- x5c is Base64 by definition (RFC 7515).
+		$der = base64_decode( $x5c, true );
+		if ( false === $der || '' === $der ) {
+			return '';
+		}
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Re-wrapping the DER as PEM, which is what openssl reads.
+		$pem  = "-----BEGIN CERTIFICATE-----\n" . chunk_split( base64_encode( $der ), 64, "\n" ) . "-----END CERTIFICATE-----\n";
+		$info = openssl_x509_parse( $pem );
+		if ( ! is_array( $info ) || empty( $info['extensions']['subjectAltName'] ) ) {
+			return '';
+		}
+		if ( ! preg_match_all( '/URI:(ans:\/\/[^,\s]+)/i', (string) $info['extensions']['subjectAltName'], $matches ) ) {
+			return '';
+		}
+		foreach ( $matches[1] as $candidate ) {
+			$candidate = strtolower( $candidate );
+			if ( strlen( $candidate ) <= self::ANS_MAX && 1 === preg_match( '/\Aans:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\z/', $candidate ) ) {
+				return $candidate;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Display name for a stored ans_name value.
+	 *
+	 * @param string $stored Stored value.
+	 * @return string
+	 */
+	public static function ans_name_label( $stored ) {
+		$stored = (string) $stored;
+		if ( self::ANS_UNNAMED === $stored ) {
+			return __( 'no name readable', 'make-my-site-agent-ready' );
+		}
+		return $stored;
+	}
+
+	/**
+	 * Base64url decoding (RFC 4648 §5), without padding.
+	 *
+	 * @param string $text Encoded text.
+	 * @return string|false
+	 */
+	private static function base64url_decode( $text ) {
+		$text = strtr( (string) $text, '-_', '+/' );
+		$pad  = strlen( $text ) % 4;
+		if ( $pad ) {
+			$text .= str_repeat( '=', 4 - $pad );
+		}
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- A JWT segment is Base64url by definition (RFC 7515).
+		return base64_decode( $text, true );
 	}
 
 	/**

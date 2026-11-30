@@ -205,11 +205,11 @@ final class BotWatchNovember23Test extends TestCase {
 	}
 
 	/**
-	 * Every group was captured on 2026-11-23, the new ones included.
+	 * Every group was captured on 2026-11-23 or later (BotWatchNovember30Test pins the 1.76.0 dates).
 	 */
 	public function test_capture_dates(): void {
 		foreach ( MMSAR_Agent_Log_Verify::verify_ranges() as $group => $data ) {
-			$this->assertSame( '2026-11-23', $data['captured'], $group );
+			$this->assertGreaterThanOrEqual( '2026-11-23', $data['captured'], $group );
 		}
 	}
 

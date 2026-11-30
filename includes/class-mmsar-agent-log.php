@@ -28,8 +28,11 @@ class MMSAR_Agent_Log {
 	 * 6 (1.48.0) adds `signature_agent` and `same_site`, the two stored browser signals. Both are
 	 * additive; rows before them read '' and NULL, which the readers treat as "unsigned" and "not
 	 * recorded" respectively.
+	 *
+	 * 11 (1.76.0) adds `ans_name`, an Agent Name Service claim (MMSAR_Agent_Log_Signals::ans_name_from_dpop()).
+	 * Additive; older rows read '' (no claim).
 	 */
-	const DB_VERSION = 10;
+	const DB_VERSION = 11;
 
 	/**
 	 * How long a caller may go quiet before its next request counts as a new visit, in seconds.
@@ -604,6 +607,25 @@ class MMSAR_Agent_Log {
 		'T2Bot',
 		'ConvertlyftBot',
 		'InternetData.io',
+		// Added 1.76.0 from the 2026-11-30 bot watch. LargerIO's technology-lookup crawler, verified
+		// by reverse DNS on larger.io. It sends either a plain compatible UA or a headless Chrome with
+		// the token appended; the token covers both.
+		'LargerioBot',
+		// Added 1.76.0 from the 2026-11-30 bot watch, all recognise only: mocop's index of APIs, MCP
+		// servers and agents (it reads OpenAPI documents, server cards and llms.txt), PineWeb's small
+		// French search engine, Acumon's domain-assurance checks, proj.ro's research crawler of
+		// Romanian sites (the whole `MonolithCrawler` token, never bare `Monolith`, which is an
+		// unrelated page-saving CLI), and böhm systems' tech-detection research (it says it will
+		// publish a verification method later).
+		'mocop-crawler',
+		'PineWebBot',
+		'AcumonDomainAssurance',
+		'MonolithCrawler',
+		'BoehmBot',
+		// Added 1.76.0, first reported in the 2026-09-14 bot watch. OpenWebSearch.EU's crawler for
+		// the European open web index, an EU Horizon research project. Recognise only. Its rows
+		// before 1.69.0 are stored as the bare token, which matches.
+		'OWLer',
 	);
 
 	/**
@@ -892,6 +914,16 @@ class MMSAR_Agent_Log {
 		'T2Bot'                               => self::CRAWLER_SEARCH,
 		'ConvertlyftBot'                      => self::CRAWLER_SEO,
 		'InternetData.io'                     => self::CRAWLER_SCANNER,
+		// Technology lookup, also sold for sales prospecting (Miriam, 2026-11-30).
+		'LargerioBot'                         => self::CRAWLER_SEO,
+		// An index of agent capabilities that agents query (Miriam, 2026-11-30).
+		'mocop-crawler'                       => self::CRAWLER_AI_SEARCH,
+		'PineWebBot'                          => self::CRAWLER_SEARCH,
+		'AcumonDomainAssurance'               => self::CRAWLER_SCANNER,
+		// Research crawlers.
+		'MonolithCrawler'                     => self::CRAWLER_OTHER,
+		'BoehmBot'                            => self::CRAWLER_OTHER,
+		'OWLer'                               => self::CRAWLER_SEARCH,
 	);
 
 	/**
@@ -1070,6 +1102,7 @@ class MMSAR_Agent_Log {
 			verified_at datetime DEFAULT NULL,
 			client_type varchar(12) NOT NULL DEFAULT '',
 			signature_agent varchar(100) NOT NULL DEFAULT '',
+			ans_name varchar(190) NOT NULL DEFAULT '',
 			same_site tinyint(1) DEFAULT NULL,
 			arguments varchar(500) NOT NULL DEFAULT '',
 			ua_full varchar(512) NOT NULL DEFAULT '',
@@ -1538,7 +1571,7 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would show a stale log.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, same_site, ua_full
+				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, ans_name, same_site, ua_full
 				FROM %i
 				WHERE ( %s = '' OR FIND_IN_SET( IF( verified = '', 'pending', verified ), %s ) > 0 )
 				  AND ( %s = '' OR FIND_IN_SET( IF( client_type = '', 'unrecorded', client_type ), %s ) > 0 OR ( %s <> '' AND FIND_IN_SET( surface, %s ) > 0 ) )
@@ -1554,6 +1587,7 @@ class MMSAR_Agent_Log {
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
+				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
 				        OR ( FIND_IN_SET( 'same_site', %s ) > 0 AND same_site = 1 )
 				        OR ( client_type IN ( 'browser', 'http' ) AND FIND_IN_SET( ip, %s ) > 0 ) )
 				ORDER BY id DESC LIMIT %d OFFSET %d",
@@ -1578,6 +1612,7 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['signals'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -1619,6 +1654,7 @@ class MMSAR_Agent_Log {
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
+				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
 				        OR ( FIND_IN_SET( 'same_site', %s ) > 0 AND same_site = 1 )
 				        OR ( client_type IN ( 'browser', 'http' ) AND FIND_IN_SET( ip, %s ) > 0 ) )",
 				self::table(),
@@ -1642,6 +1678,7 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['signals'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -1902,7 +1939,7 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would show a stale log.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, same_site
+				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, ans_name, same_site
 				FROM %i
 				WHERE ( %s = '' OR ip = %s OR ip LIKE %s )
 				  AND ( %s = '' OR FIND_IN_SET( IF( verified = '', 'pending', verified ), %s ) > 0 )
@@ -1919,6 +1956,7 @@ class MMSAR_Agent_Log {
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
+				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
 				        OR ( FIND_IN_SET( 'same_site', %s ) > 0 AND same_site = 1 )
 				        OR ( client_type IN ( 'browser', 'http' ) AND FIND_IN_SET( ip, %s ) > 0 ) )
 				ORDER BY id DESC LIMIT %d",
@@ -1946,6 +1984,7 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['signals'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -2001,6 +2040,7 @@ class MMSAR_Agent_Log {
 			$wpdb->prepare(
 				"SELECT client_type, ip, COUNT(*) AS requests,
 					SUM(CASE WHEN signature_agent <> '' THEN 1 ELSE 0 END) AS signed,
+					SUM(CASE WHEN ans_name <> '' THEN 1 ELSE 0 END) AS ans,
 					SUM(CASE WHEN same_site = 1 THEN 1 ELSE 0 END) AS same_site,
 					SUM(CASE WHEN same_site IS NOT NULL THEN 1 ELSE 0 END) AS same_site_recorded
 				FROM %i GROUP BY client_type, ip",
@@ -2012,6 +2052,7 @@ class MMSAR_Agent_Log {
 		$blank = array(
 			'requests'           => 0,
 			'signed'             => 0,
+			'ans'                => 0,
 			'same_site'          => 0,
 			'same_site_recorded' => 0,
 			'cloud_network'      => 0,
@@ -2031,6 +2072,7 @@ class MMSAR_Agent_Log {
 			$requests                           = (int) $row['requests'];
 			$by[ $type ]['requests']           += $requests;
 			$by[ $type ]['signed']             += (int) $row['signed'];
+			$by[ $type ]['ans']                += isset( $row['ans'] ) ? (int) $row['ans'] : 0;
 			$by[ $type ]['same_site']          += (int) $row['same_site'];
 			$by[ $type ]['same_site_recorded'] += (int) $row['same_site_recorded'];
 
@@ -2848,7 +2890,7 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would show a stale log.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, same_site, ua_full
+				"SELECT id, logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, ans_name, same_site, ua_full
 				FROM %i
 				WHERE id < %d
 				  AND ( %s = '' OR FIND_IN_SET( IF( verified = '', 'pending', verified ), %s ) > 0 )
@@ -2865,6 +2907,7 @@ class MMSAR_Agent_Log {
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
+				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
 				        OR ( FIND_IN_SET( 'same_site', %s ) > 0 AND same_site = 1 )
 				        OR ( client_type IN ( 'browser', 'http' ) AND FIND_IN_SET( ip, %s ) > 0 ) )
 				ORDER BY id DESC LIMIT %d",
@@ -2890,6 +2933,7 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['signals'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -3609,6 +3653,8 @@ class MMSAR_Agent_Log {
 		$client_type     = self::detect_client_type();
 		$signature_agent = MMSAR_Agent_Log_Signals::request_signature_agent();
 		$same_site       = MMSAR_Agent_Log_Signals::request_same_site();
+		// An Agent Name Service claim (1.76.0), recorded like a signature: a claim, never verified.
+		$ans_name = MMSAR_Agent_Log_Signals::request_ans_name();
 
 		// A real browser, unsigned, that followed a link on this site to an agent-facing file from
 		// outside every cloud range is almost always a person clicking the footer's llms.txt link.
@@ -3616,7 +3662,7 @@ class MMSAR_Agent_Log {
 		// page-view treatment instead. The cloud check here is the only request-time use of a signal
 		// on the full address, it runs last and only when the cheaper three conditions already hold,
 		// and it stores nothing — its one effect is that less is stored. See the decisions log.
-		if ( ! $anonymize && MMSAR_Agent_Log_Signals::is_probably_reader( $client_type, $same_site, $signature_agent, $ip ) ) {
+		if ( ! $anonymize && '' === $ans_name && MMSAR_Agent_Log_Signals::is_probably_reader( $client_type, $same_site, $signature_agent, $ip ) ) {
 			$anonymize = true;
 		}
 
@@ -3660,12 +3706,13 @@ class MMSAR_Agent_Log {
 				'ip'              => $stored['ip'],
 				'client_type'     => $client_type,
 				'signature_agent' => $signature_agent,
+				'ans_name'        => $ans_name,
 				'same_site'       => $same_site,
 				'arguments'       => mb_substr( (string) $arguments, 0, 500 ),
 				'ua_full'         => self::retains_full() ? self::fit_full_user_agent( self::user_agent() ) : '',
 				'held'            => $stored['held'],
 			),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%d' )
+			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%d' )
 		);
 
 		// Prune every so often rather than on every insert: an append is the cost this request
@@ -3858,6 +3905,10 @@ class MMSAR_Agent_Log {
 		// The Link header check requests the homepage three times; that is the site talking to
 		// itself, not a visitor.
 		if ( MMSAR_Link_Check::is_own_request() ) {
+			return;
+		}
+		// Search for Agents' self-check requests the homepage once (1.76.0).
+		if ( class_exists( 'MMSAR_Agent_Search' ) && MMSAR_Agent_Search::is_own_request() ) {
 			return;
 		}
 
