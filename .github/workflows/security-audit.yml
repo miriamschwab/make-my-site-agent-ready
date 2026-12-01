@@ -51,6 +51,6 @@ jobs:
       - name: Semgrep SAST (PHP security)
         run: |
           pip install --quiet semgrep==1.187.0
-          semgrep scan --config p/php --error --quiet --metrics off \
+          semgrep scan --config p/php --config r/php.lang.security.eval-use.eval-use --error --quiet --metrics off \
             --exclude vendor --exclude vendor-prefixed --exclude node_modules --exclude archive \
             .
