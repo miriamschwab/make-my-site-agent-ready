@@ -9,6 +9,10 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
+// The hourly identity check (1.77.0). Deactivation already clears it; this is a second guard, for
+// an event left behind when deactivation did not run its hook.
+wp_clear_scheduled_hook( 'mmsar_agent_log_verify' );
+
 delete_option( 'llmmd_settings' );
 delete_option( 'llmmd_write_abilities' );
 delete_option( 'llmmd_version' );
@@ -26,6 +30,7 @@ delete_option( 'mmsar_agent_log_migrated' );
 delete_option( 'mmsar_agent_log_pages' );
 delete_option( 'mmsar_agent_log_queries' );
 delete_option( 'mmsar_agent_log_retain_full' );
+delete_option( 'mmsar_agent_log_wba' );
 delete_option( 'mmsar_webmcp_tokens' );
 delete_option( 'mmsar_negotiation_check' );
 delete_option( 'mmsar_negotiation_reset_done' );
@@ -37,6 +42,7 @@ delete_option( 'mmsar_referrals_db_version' );
 delete_option( 'mmsar_decline_training' );
 delete_option( 'mmsar_decline_training_since' );
 delete_option( 'mmsar_meta_watch_stats' );
+delete_option( 'mmsar_agent_log_verify_last' );
 delete_transient( 'llmmd_llms_txt' );
 delete_transient( 'mmsar_llms_full_txt' );
 delete_transient( 'mmsar_flush_needed' );

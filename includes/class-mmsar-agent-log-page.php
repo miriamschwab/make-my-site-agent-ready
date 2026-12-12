@@ -687,7 +687,7 @@ class MMSAR_Agent_Log_Page {
 	private static function signal_hints() {
 		$captured = MMSAR_Agent_Log_Signals::cloud_ranges_captured();
 		return array(
-			MMSAR_Agent_Log_Signals::SIGNED    => __( 'The request carried a Web Bot Auth signature naming an operator, which cloud browser agents such as ChatGPT agent send. The signature is not checked, so this is a claim, not proof: anything can copy the headers. People\'s browsers never sign.', 'make-my-site-agent-ready' ),
+			MMSAR_Agent_Log_Signals::SIGNED    => __( 'The request carried a Web Bot Auth signature naming an operator, which cloud browser agents such as ChatGPT agent send. People\'s browsers never sign. On its own the signature is a claim, because anything can copy the headers. With "Check Web Bot Auth signatures" on in Settings, a signature from a known operator is checked against that operator\'s published key, and the badge says what the check found.', 'make-my-site-agent-ready' ),
 			MMSAR_Agent_Log_Signals::CLOUD     => sprintf(
 				/* translators: %s: capture date of the bundled cloud ranges */
 				__( 'A browser or HTTP-client request from a published cloud-provider range (AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode, Vultr; ranges captured %s). Browser agents run in the cloud arrive this way; so do some people on VPNs and corporate security proxies. For an HTTP client such as axios or curl, it tells a hosted script from one run on someone\'s own connection. Named crawlers are not assessed. A fact about the network, not a verdict on the visitor. Worked out from the stored address, so it covers older rows too.', 'make-my-site-agent-ready' ),
@@ -1022,6 +1022,15 @@ class MMSAR_Agent_Log_Page {
 		$t   = $ov['totals'];
 		$req = (int) $t['requests']['now'];
 
+		// Read live rather than from the hour-long overview cache: whether Spoofed is final is a fact
+		// about the log right now, and the trickle before this render may just have changed it.
+		$verification = MMSAR_Agent_Log::get_verification_summary();
+		$unchecked    = (int) $verification['pending'];
+		$spoofed_sub  = $unchecked > 0
+			/* translators: %s: number of requests not checked yet */
+			? sprintf( _n( 'So far: %s request not checked yet', 'So far: %s requests not checked yet', $unchecked, 'make-my-site-agent-ready' ), number_format_i18n( $unchecked ) )
+			: self::change_text( (int) $t['spoofed']['now'], $t['spoofed']['previous'] );
+
 		$tiles = array(
 			array(
 				'value' => number_format_i18n( $req ),
@@ -1045,8 +1054,10 @@ class MMSAR_Agent_Log_Page {
 			array(
 				'value' => number_format_i18n( (int) $t['spoofed']['now'] ),
 				'label' => __( 'Spoofed', 'make-my-site-agent-ready' ),
-				'sub'   => self::change_text( (int) $t['spoofed']['now'], $t['spoofed']['previous'] ),
-				'hint'  => __( 'Requests that used a bot\'s name from an address that does not belong to it. Opens every Spoofed entry in the log.', 'make-my-site-agent-ready' ),
+				'sub'   => $spoofed_sub,
+				'hint'  => $unchecked > 0
+					? __( 'Requests that used a bot\'s name from an address that does not belong to it. Some requests are not checked yet, so this is a count so far. Opens every Spoofed entry in the log.', 'make-my-site-agent-ready' )
+					: __( 'Requests that used a bot\'s name from an address that does not belong to it. Opens every Spoofed entry in the log.', 'make-my-site-agent-ready' ),
 				'alarm' => (int) $t['spoofed']['now'] > 0,
 				'url'   => add_query_arg(
 					self::filter_args( array( 'verdicts' => array( MMSAR_Agent_Log_Verify::FAILED ) ), array( 'view' => 'list' ) ),
@@ -1692,15 +1703,15 @@ class MMSAR_Agent_Log_Page {
 			$finished = isset( $_GET['mmsar_verify_done'] ) && '1' === $_GET['mmsar_verify_done'];
 			echo '<div class="notice notice-success is-dismissible"><p>';
 			printf(
-				/* translators: 1: number of entries, 2: number of IP addresses */
-				esc_html__( 'Checked %1$s entries across %2$s addresses.', 'make-my-site-agent-ready' ),
+				/* translators: 1: number of requests, 2: number of IP addresses */
+				esc_html__( 'Checked %1$s requests. %2$s addresses needed a DNS lookup.', 'make-my-site-agent-ready' ),
 				esc_html( number_format_i18n( $rows ) ),
 				esc_html( number_format_i18n( $ips ) )
 			);
 			echo ' ';
 			echo $finished
 				? esc_html__( 'Nothing is left unchecked.', 'make-my-site-agent-ready' )
-				: esc_html__( 'More entries are still unchecked — press it again to continue.', 'make-my-site-agent-ready' );
+				: esc_html__( 'Some requests are still not checked yet. Press it again, or leave them to the hourly check.', 'make-my-site-agent-ready' );
 			echo '</p></div>';
 		}
 
@@ -2336,7 +2347,8 @@ class MMSAR_Agent_Log_Page {
 	 *
 	 * A column of their own until 1.71.1; it read "—" on almost every row and took the width of one.
 	 *
-	 * Worded so none of them reads as a verdict. "Signed" always says "claims", the cloud badge
+	 * Worded so none of them reads as a verdict. "Signed" says "claims" unless the signature was
+	 * checked and held (1.77.0), and then says whose key it was; the cloud badge
 	 * names a network rather than a kind of visitor, and a stored network that straddles a range
 	 * edge says "possibly" rather than picking a side.
 	 *
@@ -2349,10 +2361,28 @@ class MMSAR_Agent_Log_Page {
 		$style   = 'display:inline-block;font-size:11px;line-height:1.5;padding:0 .4em;margin:0 .2em .2em 0;border-radius:3px;';
 
 		if ( '' !== $signals['signature_agent'] ) {
-			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr__( 'Carried a Web Bot Auth signature. Not verified: this is what the request claims.', 'make-my-site-agent-ready' ) . '">'
-				/* translators: %s: host the signature claims to come from */
-				. esc_html( sprintf( __( 'Signed, claims %s', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_Signals::signature_agent_label( $signals['signature_agent'] ) ) )
-				. '</span>';
+			$host  = MMSAR_Agent_Log_Signals::signature_agent_label( $signals['signature_agent'] );
+			$check = $signals['signature_check'];
+			if ( MMSAR_Agent_Log_WBA::VALID === $check ) {
+				$title = __( 'Carried a Web Bot Auth signature that checked out against this operator\'s published key: the request came from that operator.', 'make-my-site-agent-ready' );
+				/* translators: %s: host whose key signed the request */
+				$text = sprintf( __( 'Signed by %s', 'make-my-site-agent-ready' ), $host );
+			} else {
+				$title = '' === $check
+					? __( 'Carried a Web Bot Auth signature. Not checked: this is what the request claims.', 'make-my-site-agent-ready' )
+					/* translators: %s: what the signature check found, such as "signature did not check out" */
+					: sprintf( __( 'Carried a Web Bot Auth signature: %s. A signature that does not check out is never counted as spoofing on its own.', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_WBA::label( $check ) );
+				if ( '' !== $signals['signature_reason'] ) {
+					/* translators: %s: the rule the signature broke, such as "no key id" */
+					$title .= ' ' . sprintf( __( 'Set aside because: %s.', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_WBA::reason_label( $signals['signature_reason'] ) );
+				}
+				$text = '' === $check
+					/* translators: %s: host the signature claims to come from */
+					? sprintf( __( 'Signed, claims %s', 'make-my-site-agent-ready' ), $host )
+					/* translators: 1: host the signature claims to come from, 2: what the check found */
+					: sprintf( __( 'Signed, claims %1$s (%2$s)', 'make-my-site-agent-ready' ), $host, MMSAR_Agent_Log_WBA::label( $check ) );
+			}
+			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr( $title ) . '">' . esc_html( $text ) . '</span>';
 		}
 		if ( '' !== $signals['ans_name'] ) {
 			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr__( 'Carried an Agent Name Service proof (a DPoP header with ANS claims). Not verified: this is what the request claims.', 'make-my-site-agent-ready' ) . '">'
@@ -2446,8 +2476,103 @@ class MMSAR_Agent_Log_Page {
 			MMSAR_Agent_Log_Verify::UNVERIFIABLE => __( 'The operator publishes no way to check its crawler. This plugin had no way to check, which is not the same as the caller being suspicious.', 'make-my-site-agent-ready' ),
 			MMSAR_Agent_Log_Verify::UNCLAIMED    => __( 'The request did not claim to be a crawler this plugin knows, so there was nothing to check.', 'make-my-site-agent-ready' ),
 			MMSAR_Agent_Log_Verify::NODNS        => __( 'The address had no reverse DNS when it was checked. These retry themselves within a day.', 'make-my-site-agent-ready' ),
-			'pending'                            => __( 'Not checked yet. Opening this screen checks a few at a time; Verify now checks more.', 'make-my-site-agent-ready' ),
+			'pending'                            => __( 'Requests whose crawler name has not been checked against its address yet. A check runs in the background every hour, and opening this screen or pressing Verify now checks more straight away. Until these are checked, Spoofed is a count so far.', 'make-my-site-agent-ready' ),
 		);
+	}
+
+	/**
+	 * One line on the hourly check (1.77.0): when it last finished and what it did, or why it isn't
+	 * running. The backlog only drains if this runs, and on a host where WP-Cron doesn't fire the
+	 * screen would otherwise look the same as one where it does.
+	 *
+	 * @return void
+	 */
+	private static function render_hourly_status() {
+		$run   = MMSAR_Agent_Log_Verify::last_run();
+		$warn  = false;
+		$text  = '';
+		$stale = '' !== $run['last_finished'] && time() - (int) strtotime( $run['last_finished'] . ' UTC' ) > 2 * HOUR_IN_SECONDS;
+		if ( ! $run['scheduled'] ) {
+			$warn = true;
+			$text = __( 'The hourly check is not scheduled. Opening wp-admin schedules it; if this message stays, scheduled tasks are not running on this site.', 'make-my-site-agent-ready' );
+		} elseif ( $run['died'] ) {
+			$warn = true;
+			/* translators: %s: how long ago, such as "3 hours" */
+			$text = sprintf( __( 'The last hourly check started %s ago and never finished: the host stopped it part-way.', 'make-my-site-agent-ready' ), human_time_diff( (int) strtotime( $run['last_started'] . ' UTC' ) ) );
+		} elseif ( '' === $run['last_finished'] ) {
+			$text = __( 'The hourly check has not run yet.', 'make-my-site-agent-ready' );
+		} else {
+			$warn = $stale;
+			$text = sprintf(
+				/* translators: 1: how long ago, such as "20 mins", 2: seconds it took, 3: requests settled, 4: address lookups, 5: signatures checked */
+				__( 'Hourly check last finished %1$s ago, in %2$s seconds: %3$s requests settled, %4$s address lookups, %5$s signatures checked.', 'make-my-site-agent-ready' ),
+				human_time_diff( (int) strtotime( $run['last_finished'] . ' UTC' ) ),
+				number_format_i18n( (float) $run['seconds'], 1 ),
+				number_format_i18n( $run['rows'] ),
+				number_format_i18n( $run['lookups'] ),
+				number_format_i18n( $run['signatures_checked'] )
+			);
+			if ( $run['unreachable_directories'] ) {
+				/* translators: %s: comma-separated list of operator addresses */
+				$text .= ' ' . sprintf( __( 'Could not download signing keys from %s.', 'make-my-site-agent-ready' ), implode( ', ', $run['unreachable_directories'] ) );
+			}
+			if ( $stale ) {
+				$text .= ' ' . __( 'That is more than two hours ago, so scheduled tasks may not be running on this site.', 'make-my-site-agent-ready' );
+			}
+		}
+		echo '<p class="description" style="margin:.3rem 0 0;' . ( $warn ? 'color:#b32d2e;' : '' ) . '">' . esc_html( $text ) . '</p>';
+	}
+
+	/**
+	 * The one sentence about spoofed requests, shared word for word by this screen and the widget.
+	 *
+	 * Until 1.77.0 the widget said an entry had "forged an AI crawler identity" and this screen
+	 * that it "claimed an AI crawler it is not", while the backlog was "not identity-checked yet" on
+	 * one and a bare "Pending" tile on the other, so the same two numbers read as four different
+	 * facts. Neither said that a Spoofed count over a partly checked log is only a floor. Both now
+	 * call this, so they cannot drift apart again, and while anything is unchecked the sentence says
+	 * the count is so far.
+	 *
+	 * "Crawler", not "AI crawler": the count covers every operator with a method, Googlebot and
+	 * Seznam included.
+	 *
+	 * Echoes inline HTML for the caller's paragraph.
+	 *
+	 * @param int $failed  Spoofed rows across the whole log.
+	 * @param int $pending Rows not checked yet.
+	 * @return void
+	 */
+	public static function render_identity_headline( $failed, $pending ) {
+		$failed  = (int) $failed;
+		$pending = (int) $pending;
+
+		if ( $failed > 0 ) {
+			printf(
+				/* translators: %s: number of requests */
+				esc_html( _n( '%s request used a crawler\'s name from an address that isn\'t the crawler\'s.', '%s requests used a crawler\'s name from an address that isn\'t the crawler\'s.', $failed, 'make-my-site-agent-ready' ) ),
+				'<strong style="color:#b3261e;">' . esc_html( number_format_i18n( $failed ) ) . '</strong>'
+			);
+			if ( $pending > 0 ) {
+				echo ' ';
+				printf(
+					/* translators: %s: number of requests not checked yet */
+					esc_html( _n( 'That is so far: %s request is not checked yet, so it can still go up.', 'That is so far: %s requests are not checked yet, so it can still go up.', $pending, 'make-my-site-agent-ready' ) ),
+					'<strong>' . esc_html( number_format_i18n( $pending ) ) . '</strong>'
+				);
+			}
+			return;
+		}
+
+		if ( $pending > 0 ) {
+			printf(
+				/* translators: %s: number of requests not checked yet */
+				esc_html( _n( 'No spoofed crawler names so far. %s request is not checked yet.', 'No spoofed crawler names so far. %s requests are not checked yet.', $pending, 'make-my-site-agent-ready' ) ),
+				'<strong>' . esc_html( number_format_i18n( $pending ) ) . '</strong>'
+			);
+			return;
+		}
+
+		esc_html_e( 'No spoofed crawler names found. Every request has been checked.', 'make-my-site-agent-ready' );
 	}
 
 	/**
@@ -2478,16 +2603,9 @@ class MMSAR_Agent_Log_Page {
 		echo '<div>';
 		echo '<h2 style="margin:0 0 .25rem;font-size:1rem;">' . esc_html__( 'Crawler identity', 'make-my-site-agent-ready' ) . '</h2>';
 		echo '<p style="margin:0;">';
-		if ( $failed > 0 ) {
-			printf(
-				/* translators: %s: number of entries */
-				esc_html( _n( '%s entry claimed an AI crawler it is not.', '%s entries claimed an AI crawler they are not.', $failed, 'make-my-site-agent-ready' ) ),
-				'<strong style="color:#b3261e;">' . esc_html( number_format_i18n( $failed ) ) . '</strong>'
-			);
-		} else {
-			esc_html_e( 'No forged crawler identities found so far.', 'make-my-site-agent-ready' );
-		}
+		self::render_identity_headline( $failed, $pending );
 		echo '</p>';
+		self::render_hourly_status();
 		echo '</div>';
 
 		$recheckable = MMSAR_Agent_Log::count_recheckable();

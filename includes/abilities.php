@@ -631,7 +631,7 @@ function mmsar_register_abilities() {
 						'type'        => 'string',
 						'enum'        => array( '', 'signed', 'cloud', 'same_site', 'ans' ),
 						'default'     => '',
-						'description' => 'Restrict entries to one browser signal — evidence about browser-shaped traffic that client_type cannot see. "signed" carried a Web Bot Auth signature (claimed, not verified). "cloud" is a browser or HTTP-client request from a published cloud-provider range (named crawlers are not assessed). "same_site" followed a link on this site. "ans" carried an Agent Name Service proof (claimed, not verified; 1.76.0 on). When a signal is given and client is left empty, browsers are included, since browsers are what the signals pick out. Read the signals block for what each one can and cannot tell before relying on it. Applies to entries only.',
+						'description' => 'Restrict entries to one browser signal — evidence about browser-shaped traffic that client_type cannot see. "signed" carried a Web Bot Auth signature (a claim; each entry\'s signals.signature_check says whether it was checked, 1.77.0 on). "cloud" is a browser or HTTP-client request from a published cloud-provider range (named crawlers are not assessed). "same_site" followed a link on this site. "ans" carried an Agent Name Service proof (claimed, not verified; 1.76.0 on). When a signal is given and client is left empty, browsers are included, since browsers are what the signals pick out. Read the signals block for what each one can and cannot tell before relying on it. Applies to entries only.',
 					),
 					'verified'         => array(
 						'type'        => 'string',
@@ -706,7 +706,7 @@ function mmsar_register_abilities() {
 							),
 							'by_client'             => array(
 								'type'                 => 'object',
-								'description'          => 'Signal counts per client type ("crawler", "browser", "http", "unrecorded"), over the whole log. Each carries requests; signed (Web Bot Auth signature present — the claim, not a verification: no key is fetched and no signature is checked, and anything can copy the headers; human browsers never sign); ans (an Agent Name Service proof was present, recorded from 1.76.0 — also a claim, never verified); same_site (followed a link on this site, judged from the Referer host; only yes/no is stored) and same_site_recorded (rows carrying that signal at all — it is recorded from 1.48.0, so compute shares over this, not over requests); cloud_network (the stored address is in a published AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode or Vultr range — a fact about the network, not the visitor: cloud-hosted browser agents arrive this way, and so do people on some VPNs and corporate security proxies; Cloudflare WARP, iCloud Private Relay and residential networks are not in the list) with by_cloud_provider; and cloud_partial (a stored network that only partly overlaps a narrower cloud range, so which side the request came from cannot be told). The cloud counts are assessed on browser and http rows (http since 1.55.0, where they tell a hosted script such as axios on AWS from one run on someone\'s own connection) and are zero on crawler and unrecorded rows. They are worked out from the stored address on every read, so they cover rows logged before this signal existed, and a refresh of the bundled ranges re-labels old rows too.',
+								'description'          => 'Signal counts per client type ("crawler", "browser", "http", "unrecorded"), over the whole log. Each carries requests; signed (Web Bot Auth signature present — a claim, since anything can copy the headers; human browsers never sign. From 1.77.0, when the site owner switches checks on, signatures from operators on the plugin\'s list are checked against the operator\'s published key: see signed_by\'s valid count and each entry\'s signals.signature_check); ans (an Agent Name Service proof was present, recorded from 1.76.0 — also a claim, never verified); same_site (followed a link on this site, judged from the Referer host; only yes/no is stored) and same_site_recorded (rows carrying that signal at all — it is recorded from 1.48.0, so compute shares over this, not over requests); cloud_network (the stored address is in a published AWS, Google Cloud, Azure, Oracle, DigitalOcean, Linode or Vultr range — a fact about the network, not the visitor: cloud-hosted browser agents arrive this way, and so do people on some VPNs and corporate security proxies; Cloudflare WARP, iCloud Private Relay and residential networks are not in the list) with by_cloud_provider; and cloud_partial (a stored network that only partly overlaps a narrower cloud range, so which side the request came from cannot be told). The cloud counts are assessed on browser and http rows (http since 1.55.0, where they tell a hosted script such as axios on AWS from one run on someone\'s own connection) and are zero on crawler and unrecorded rows. They are worked out from the stored address on every read, so they cover rows logged before this signal existed, and a refresh of the bundled ranges re-labels old rows too.',
 								'additionalProperties' => array(
 									'type'       => 'object',
 									'properties' => array(
@@ -726,12 +726,37 @@ function mmsar_register_abilities() {
 							),
 							'signed_by'             => array(
 								'type'        => 'array',
-								'description' => 'The operators signed requests claim to come from — the origin in their Signature-Agent header, such as https://chatgpt.com — busiest first. "(unnamed)" is a Web Bot Auth signature that named no usable operator. **Every one of these is a claim.** The signature is recorded, not verified, and copying the headers is trivial, so do not attribute traffic to an operator on this alone.',
+								'description' => 'The operators signed requests claim to come from — the origin in their Signature-Agent header, such as https://chatgpt.com — busiest first. "(unnamed)" is a Web Bot Auth signature that named no usable operator. **The requests count is claims**: copying the headers is trivial. Only `valid` counts requests whose signature was checked against the operator\'s published key and held (1.77.0 on, when the site owner has switched checks on, and only for operators on the plugin\'s list). Attribute traffic to an operator on `valid`, never on `requests`.',
 								'items'       => array(
 									'type'       => 'object',
 									'properties' => array(
 										'signature_agent' => array( 'type' => 'string' ),
 										'requests'        => array( 'type' => 'integer' ),
+										'valid'           => array(
+											'type'        => 'integer',
+											'description' => 'Requests whose signature checked out against this operator\'s published key (1.77.0 on, with checks switched on).',
+										),
+										'invalid'         => array(
+											'type'        => 'integer',
+											'description' => 'Requests whose signature did not check out. Not an accusation; see signature_check.',
+										),
+										'pending'         => array(
+											'type'        => 'integer',
+											'description' => 'Requests waiting for the hourly check. A number that stays above zero across hours means the check is not reaching them; see background_check.',
+										),
+										'nonconforming'   => array(
+											'type'        => 'integer',
+											'description' => 'Requests whose signature was set aside unchecked because it is not in the form the Web Bot Auth draft requires; set_aside says which rule.',
+										),
+										'unchecked'       => array(
+											'type'        => 'integer',
+											'description' => 'Requests whose key could not be had, or that waited past two days.',
+										),
+										'set_aside'       => array(
+											'type'        => 'object',
+											'description' => 'Nonconforming requests by the rule they broke: unparsable-input, no-tag, label-mismatch-signature, label-mismatch-agent (the Signature-Agent header is neither labelled for this signature nor a single quoted address), no-dates, stale, alg, no-keyid, coverage, component, too-large; "unknown" when no reason was stored.',
+											'additionalProperties' => array( 'type' => 'integer' ),
+										),
 										'first_seen'      => array( 'type' => 'string' ),
 										'last_seen'       => array( 'type' => 'string' ),
 									),
@@ -769,7 +794,7 @@ function mmsar_register_abilities() {
 							),
 							'pending'         => array(
 								'type'        => 'integer',
-								'description' => 'Entries not yet checked. **Above zero means every count in this block is provisional and covers only the checked part of the log**, so a low "failed" figure may mean nothing was found or may mean nothing has been looked at. Verification runs in small batches when an administrator opens the Agent Log screen or calls this ability, and in a large batch from the "Verify now" button on that screen; it deliberately never runs while a page is being served to a visitor.',
+								'description' => 'Entries not yet checked. **Above zero means every count in this block is provisional and covers only the checked part of the log**, so a low "failed" figure may mean nothing was found or may mean nothing has been looked at. Since 1.77.0 most entries are settled as they are logged, when their crawler name alone decides the answer, and the rest are checked by an hourly background job, in small batches when an administrator opens the Agent Log screen or calls this ability, and in a large batch from the "Verify now" button on that screen. No DNS lookup ever runs while a page is being served to a visitor.',
 							),
 							'ranges_captured' => array(
 								'type'        => 'string',
@@ -782,6 +807,27 @@ function mmsar_register_abilities() {
 							'last_checked'    => array(
 								'type'        => 'string',
 								'description' => 'UTC datetime of the most recent verdict reached, "Y-m-d H:i:s".',
+							),
+							'hourly_check'    => array(
+								'type'        => 'object',
+								'description' => 'The hourly background check (1.77.0): whether it is scheduled, when it next runs, and what its last run did, all UTC. "died" is true when the last run started more than ten minutes ago and never finished, which means the host cut it off. "unreachable_directories" lists operators whose Web Bot Auth key file could not be downloaded on that run. When pending stays above zero across hours and last_finished is old or empty, the check is not running on this host.',
+								'properties'  => array(
+									'scheduled'          => array( 'type' => 'boolean' ),
+									'next_run'           => array( 'type' => 'string' ),
+									'last_started'       => array( 'type' => 'string' ),
+									'last_finished'      => array( 'type' => 'string' ),
+									'seconds'            => array( 'type' => array( 'number', 'null' ) ),
+									'lookups'            => array( 'type' => 'integer' ),
+									'retries'            => array( 'type' => 'integer' ),
+									'rows'               => array( 'type' => 'integer' ),
+									'signatures_checked' => array( 'type' => 'integer' ),
+									'signatures_valid'   => array( 'type' => 'integer' ),
+									'unreachable_directories' => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+									'died'               => array( 'type' => 'boolean' ),
+								),
 							),
 						),
 					),
@@ -915,19 +961,28 @@ function mmsar_register_abilities() {
 									'type'        => 'object',
 									'description' => 'This entry\'s browser signals. None is a verdict; see the signals block for each one\'s limits.',
 									'properties'  => array(
-										'signature_agent' => array(
+										'signature_agent'  => array(
 											'type'        => 'string',
-											'description' => 'The operator a Web Bot Auth signature on this request claims, as an origin such as "https://chatgpt.com"; "(unnamed)" when the signature named none; "" when the request was unsigned or predates 1.48.0. Claimed, not verified.',
+											'description' => 'The operator a Web Bot Auth signature on this request claims, as an origin such as "https://chatgpt.com"; "(unnamed)" when the signature named none; "" when the request was unsigned or predates 1.48.0. A claim; signature_check says whether it was checked.',
 										),
-										'ans_name'        => array(
+										'signature_check'  => array(
+											'type'        => 'string',
+											'enum'        => array( '', 'pending', 'valid', 'invalid', 'nonconforming', 'unchecked' ),
+											'description' => 'The Web Bot Auth check on this request (1.77.0). "valid": the signature checked out against the key the operator publishes, so the request came from that operator; when the user-agent names one of that operator\'s crawlers, the entry is verified on this alone. "invalid": it did not check out. **Not an accusation**: a proxy that rewrites a header or a drifting clock breaks genuine signatures, so the entry keeps the verdict its address gives it. "nonconforming": signed, but not in the form the Web Bot Auth draft requires (a missing date, the wrong label, the request not covered; see signature_reason), so not checked. Both the current Dictionary-form Signature-Agent and the earlier drafts\' bare-string form are checked. "unchecked": the key could not be had, or the check is unavailable on this server. "pending": waiting for the hourly check. "": not checked at all, because the request was unsigned, its signer is not on the plugin\'s list of operators, checks were switched off, or it predates 1.77.0. A valid signature is about identity only: it changes nothing a crawler may fetch.',
+										),
+										'signature_reason' => array(
+											'type'        => 'string',
+											'description' => 'On a nonconforming signature, the rule it broke (see signed_by\'s set_aside for the list); "" otherwise.',
+										),
+										'ans_name'         => array(
 											'type'        => 'string',
 											'description' => 'The Agent Name Service name this request claims, such as "ans://v1.0.0.agent.example.com", read from the certificate in an ANS DPoP proof; "(unnamed)" when the proof carried no readable name; "" when there was no ANS proof or the entry predates 1.76.0. Claimed, not verified.',
 										),
-										'cloud_network'   => array(
+										'cloud_network'    => array(
 											'type'        => array( 'string', 'null' ),
 											'description' => 'On browser and http rows: the cloud provider whose published range holds the stored address ("aws", "gcp", "azure", "oracle", "digitalocean", "linode", "vultr"), "partial" when the stored network only partly overlaps one, or "" for none. Null on crawler and unrecorded rows, where it is not assessed. A fact about the network, not the visitor.',
 										),
-										'same_site'       => array(
+										'same_site'        => array(
 											'type'        => array( 'boolean', 'null' ),
 											'description' => 'Whether the request followed a link on this site, judged from the Referer host. False covers both an off-site Referer and none at all. Null on entries recorded before 1.48.0.',
 										),
@@ -998,6 +1053,7 @@ function mmsar_register_abilities() {
 						'ranges_captured' => MMSAR_Agent_Log_Verify::ranges_captured(),
 						'first_checked'   => $verification['verified_first'],
 						'last_checked'    => $verification['verified_last'],
+						'hourly_check'    => MMSAR_Agent_Log_Verify::last_run(),
 					),
 					'client_types'        => MMSAR_Agent_Log::get_client_type_counts(),
 					'signals'             => array_merge(
@@ -1036,7 +1092,7 @@ function mmsar_register_abilities() {
 				// The raw columns are carried inside `signals`, in their reported shape; drop the
 				// storage-shaped copies so an entry has one answer to each question.
 				foreach ( $entries as $i => $entry ) {
-					unset( $entries[ $i ]['signature_agent'], $entries[ $i ]['ans_name'], $entries[ $i ]['same_site'] );
+					unset( $entries[ $i ]['signature_agent'], $entries[ $i ]['sig_check'], $entries[ $i ]['sig_note'], $entries[ $i ]['ans_name'], $entries[ $i ]['same_site'] );
 				}
 				$result['entries']  = $entries;
 				$result['returned'] = count( $entries );

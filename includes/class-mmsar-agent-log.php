@@ -31,8 +31,12 @@ class MMSAR_Agent_Log {
 	 *
 	 * 11 (1.76.0) adds `ans_name`, an Agent Name Service claim (MMSAR_Agent_Log_Signals::ans_name_from_dpop()).
 	 * Additive; older rows read '' (no claim).
+	 *
+	 * 12 (1.77.0) adds `sig_check` and `sig_data`, a Web Bot Auth signature check
+	 * (MMSAR_Agent_Log_WBA). Additive; older rows read '' (not checked), and cannot be checked later,
+	 * because what was signed was never stored for them.
 	 */
-	const DB_VERSION = 11;
+	const DB_VERSION = 12;
 
 	/**
 	 * How long a caller may go quiet before its next request counts as a new visit, in seconds.
@@ -626,6 +630,19 @@ class MMSAR_Agent_Log {
 		// the European open web index, an EU Horizon research project. Recognise only. Its rows
 		// before 1.69.0 are stored as the bare token, which matches.
 		'OWLer',
+		// Added 1.77.0 from the 2026-12-07 bot watch (Miriam, 2026-12-08). Apryco's search-API
+		// crawler, verified by reverse DNS on apryco.com and by its bundled address list. Epochal's
+		// search crawler, verified by its bundled list; the token is appended to a Chrome UA.
+		// Epochal-User is documented but has never been seen and has no published check, so it is
+		// not recognised yet.
+		'AprycoBot',
+		'Epochal-Search',
+		// Recognise only: Crawl Search's independent search engine at robomiri.com, and the review
+		// directory TrustedByPeople.com, which reads organisation markup. `TrustedByPeople` rather
+		// than the documented `TrustedByPeople.com Bot`, so the undocumented `TrustedByPeople-check`
+		// seen once in late November is covered too; the stored name is the bare token.
+		'RobomiriBot',
+		'TrustedByPeople',
 	);
 
 	/**
@@ -924,6 +941,12 @@ class MMSAR_Agent_Log {
 		'MonolithCrawler'                     => self::CRAWLER_OTHER,
 		'BoehmBot'                            => self::CRAWLER_OTHER,
 		'OWLer'                               => self::CRAWLER_SEARCH,
+		'AprycoBot'                           => self::CRAWLER_AI_SEARCH,
+		'Epochal-Search'                      => self::CRAWLER_AI_SEARCH,
+		// The same site offers SEO link tools built on the crawl; the crawl itself is search.
+		'RobomiriBot'                         => self::CRAWLER_SEARCH,
+		// A review directory reading organisation markup.
+		'TrustedByPeople'                     => self::CRAWLER_OTHER,
 	);
 
 	/**
@@ -1103,6 +1126,8 @@ class MMSAR_Agent_Log {
 			client_type varchar(12) NOT NULL DEFAULT '',
 			signature_agent varchar(100) NOT NULL DEFAULT '',
 			ans_name varchar(190) NOT NULL DEFAULT '',
+			sig_check varchar(16) NOT NULL DEFAULT '',
+			sig_data varchar(2048) NOT NULL DEFAULT '',
 			same_site tinyint(1) DEFAULT NULL,
 			arguments varchar(500) NOT NULL DEFAULT '',
 			ua_full varchar(512) NOT NULL DEFAULT '',
@@ -1112,7 +1137,8 @@ class MMSAR_Agent_Log {
 			KEY verified (verified),
 			KEY client_type (client_type),
 			KEY visit (ip, logged_at),
-			KEY held (held, logged_at)
+			KEY held (held, logged_at),
+			KEY sig_check (sig_check)
 			) {$collate};"
 		);
 
@@ -1571,7 +1597,7 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would show a stale log.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, ans_name, same_site, ua_full
+				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, sig_check, CASE WHEN sig_check = 'nonconforming' THEN SUBSTR( sig_data, 1, 80 ) ELSE '' END AS sig_note, ans_name, same_site, ua_full
 				FROM %i
 				WHERE ( %s = '' OR FIND_IN_SET( IF( verified = '', 'pending', verified ), %s ) > 0 )
 				  AND ( %s = '' OR FIND_IN_SET( IF( client_type = '', 'unrecorded', client_type ), %s ) > 0 OR ( %s <> '' AND FIND_IN_SET( surface, %s ) > 0 ) )
@@ -1939,7 +1965,7 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would show a stale log.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, ans_name, same_site
+				"SELECT logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, sig_check, CASE WHEN sig_check = 'nonconforming' THEN SUBSTR( sig_data, 1, 80 ) ELSE '' END AS sig_note, ans_name, same_site
 				FROM %i
 				WHERE ( %s = '' OR ip = %s OR ip LIKE %s )
 				  AND ( %s = '' OR FIND_IN_SET( IF( verified = '', 'pending', verified ), %s ) > 0 )
@@ -2099,15 +2125,51 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table.
 		$signed_by = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT signature_agent, COUNT(*) AS requests, MIN(logged_at) AS first_seen, MAX(logged_at) AS last_seen FROM %i WHERE signature_agent <> '' GROUP BY signature_agent ORDER BY requests DESC LIMIT 25",
+				"SELECT signature_agent, COUNT(*) AS requests, SUM(CASE WHEN sig_check = %s THEN 1 ELSE 0 END) AS valid, SUM(CASE WHEN sig_check = %s THEN 1 ELSE 0 END) AS invalid, SUM(CASE WHEN sig_check = %s THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN sig_check = %s THEN 1 ELSE 0 END) AS nonconforming, SUM(CASE WHEN sig_check = %s THEN 1 ELSE 0 END) AS unchecked, MIN(logged_at) AS first_seen, MAX(logged_at) AS last_seen FROM %i WHERE signature_agent <> '' GROUP BY signature_agent ORDER BY requests DESC LIMIT 25",
+				MMSAR_Agent_Log_WBA::VALID,
+				MMSAR_Agent_Log_WBA::INVALID,
+				MMSAR_Agent_Log_WBA::PENDING,
+				MMSAR_Agent_Log_WBA::NONCONFORMING,
+				MMSAR_Agent_Log_WBA::UNCHECKED,
 				self::table()
 			),
 			ARRAY_A
 		);
 
+		// Why signatures were set aside, per operator (1.77.0): the rule a nonconforming request
+		// broke is the one thing that says whether the plugin or the signer is out of step.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table.
+		$set_aside = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT signature_agent, SUBSTR( sig_data, 1, 80 ) AS note, COUNT(*) AS n FROM %i WHERE sig_check = %s GROUP BY signature_agent, note',
+				self::table(),
+				MMSAR_Agent_Log_WBA::NONCONFORMING
+			),
+			ARRAY_A
+		);
+		$reasons   = array();
+		foreach ( (array) $set_aside as $row ) {
+			$reason = MMSAR_Agent_Log_WBA::reason_from_note( (string) $row['note'] );
+			$origin = (string) $row['signature_agent'];
+			if ( ! isset( $reasons[ $origin ][ $reason ] ) ) {
+				$reasons[ $origin ][ $reason ] = 0;
+			}
+			$reasons[ $origin ][ $reason ] += (int) $row['n'];
+		}
+
+		$signed_by = self::int_columns( $signed_by, array( 'requests', 'valid', 'invalid', 'pending', 'nonconforming', 'unchecked' ) );
+		foreach ( $signed_by as $i => $row ) {
+			$origin = (string) $row['signature_agent'];
+			if ( isset( $reasons[ $origin ] ) ) {
+				arsort( $reasons[ $origin ] );
+			}
+			// An empty map serialises to [] rather than {}; keep it an object in the JSON.
+			$signed_by[ $i ]['set_aside'] = (object) ( isset( $reasons[ $origin ] ) ? $reasons[ $origin ] : array() );
+		}
+
 		return array(
 			'by_client' => $by,
-			'signed_by' => self::int_columns( $signed_by, array( 'requests' ) ),
+			'signed_by' => $signed_by,
 		);
 	}
 
@@ -2321,21 +2383,26 @@ class MMSAR_Agent_Log {
 	 * the same address arriving as ClaudeBot and as GPTBot is two claims and can be one forgery
 	 * and one genuine crawl.
 	 *
-	 * Newest first so a freshly arrived crawler is judged while its rDNS assignment is still the
-	 * one it used, which is the verdict worth the most.
+	 * Pairs with a row still waiting come before `nodns` pairs due their daily retry (1.77.0), then
+	 * newest first. Before, the two were mixed newest first, and on live a retry is usually an
+	 * address with no reverse record whose lookup blocks for 20 to 30 seconds, so a pass that met
+	 * one spent its whole budget on it and the waiting rows behind it were never reached. Within
+	 * each group, newest first so a freshly arrived crawler is judged while its rDNS assignment is
+	 * still the one it used, which is the verdict worth the most.
 	 *
 	 * @param int $limit Maximum pairs to return.
-	 * @return array[] Rows of `ip` and `agent`.
+	 * @return array[] Rows of `ip`, `agent` and `waiting` (rows of the pair still unchecked; 0 for a retry).
 	 */
 	public static function get_unverified_pairs( $limit = 10 ) {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would re-resolve rows already decided.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT ip, agent, MAX(id) AS newest FROM %i
+				'SELECT ip, agent, MAX(id) AS newest, SUM( verified = %s ) AS waiting FROM %i
 				WHERE verified = %s
 				   OR ( verified = %s AND ( verified_at IS NULL OR verified_at < %s ) )
-				GROUP BY ip, agent ORDER BY newest DESC LIMIT %d',
+				GROUP BY ip, agent ORDER BY ( waiting > 0 ) DESC, newest DESC LIMIT %d',
+				MMSAR_Agent_Log_Verify::PENDING,
 				self::table(),
 				MMSAR_Agent_Log_Verify::PENDING,
 				MMSAR_Agent_Log_Verify::NODNS,
@@ -2765,6 +2832,56 @@ class MMSAR_Agent_Log {
 	}
 
 	/**
+	 * Settles every pending row whose verdict follows from its agent value alone (1.77.0).
+	 *
+	 * `unclaimed`, `client` and `unverifiable` depend on the name and nothing else (see
+	 * MMSAR_Agent_Log_Verify::verdict_for_agent()), so they are written per distinct agent rather
+	 * than per (ip, agent) pair: one update covers a browser user-agent seen from forty addresses.
+	 * Before this, each of those pairs took a slot in a verification pass meant for DNS lookups,
+	 * which is why a ten-address trickle could never keep up with a log that records page views.
+	 *
+	 * No DNS here; the range file is read only to answer whether an operator has a method. One
+	 * update per agent rather than an IN list, the same shape as reset_undecided(); each one is
+	 * narrowed by the `verified` index to the pending rows, which is a small set.
+	 *
+	 * @return int Rows settled.
+	 */
+	public static function settle_by_agent() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would re-settle rows already decided.
+		$agents = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT DISTINCT agent FROM %i WHERE verified = %s',
+				self::table(),
+				MMSAR_Agent_Log_Verify::PENDING
+			)
+		);
+
+		$now     = current_time( 'mysql', true );
+		$settled = 0;
+		foreach ( (array) $agents as $agent ) {
+			$verdict = MMSAR_Agent_Log_Verify::verdict_for_agent( (string) $agent );
+			if ( MMSAR_Agent_Log_Verify::PENDING === $verdict ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Annotating this plugin's own table.
+			$rows     = $wpdb->query(
+				$wpdb->prepare(
+					'UPDATE %i SET verified = %s, verified_at = %s WHERE verified = %s AND agent = %s',
+					self::table(),
+					$verdict,
+					$now,
+					MMSAR_Agent_Log_Verify::PENDING,
+					(string) $agent
+				)
+			);
+			$settled += is_numeric( $rows ) ? (int) $rows : 0;
+		}
+		return $settled;
+	}
+
+	/**
 	 * Counts per verdict across the whole log, plus how many rows are still undecided.
 	 *
 	 * `pending` is the number that stops the rest being misread. Verdict counts over a partially
@@ -2890,7 +3007,7 @@ class MMSAR_Agent_Log {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own table; a cached read would show a stale log.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, ans_name, same_site, ua_full
+				"SELECT id, logged_at, surface, detail, arguments, agent, ip, verified, verified_at, client_type, signature_agent, sig_check, CASE WHEN sig_check = 'nonconforming' THEN SUBSTR( sig_data, 1, 80 ) ELSE '' END AS sig_note, ans_name, same_site, ua_full
 				FROM %i
 				WHERE id < %d
 				  AND ( %s = '' OR FIND_IN_SET( IF( verified = '', 'pending', verified ), %s ) > 0 )
@@ -3653,8 +3770,12 @@ class MMSAR_Agent_Log {
 		$client_type     = self::detect_client_type();
 		$signature_agent = MMSAR_Agent_Log_Signals::request_signature_agent();
 		$same_site       = MMSAR_Agent_Log_Signals::request_same_site();
-		// An Agent Name Service claim (1.76.0), recorded like a signature: a claim, never verified.
+		// An Agent Name Service claim (1.76.0), recorded as a claim and never verified.
 		$ans_name = MMSAR_Agent_Log_Signals::request_ans_name();
+		// A Web Bot Auth signature from an allowlisted operator, when the owner switched checks on
+		// (1.77.0): the draft's rules applied and what was signed stored for the hourly check.
+		// String work only; no key is fetched here. See MMSAR_Agent_Log_WBA.
+		$signature = MMSAR_Agent_Log_WBA::capture( $signature_agent );
 
 		// A real browser, unsigned, that followed a link on this site to an agent-facing file from
 		// outside every cloud range is almost always a person clicking the footer's llms.txt link.
@@ -3694,26 +3815,40 @@ class MMSAR_Agent_Log {
 		}
 		set_transient( $key, 1, self::THROTTLE );
 
+		$now          = current_time( 'mysql', true );
+		$stored_agent = mb_substr( $agent, 0, 120 );
+		$row          = array(
+			'logged_at'       => $now,
+			'surface'         => mb_substr( $surface, 0, 100 ),
+			'detail'          => self::fit_detail( $detail ),
+			'agent'           => $stored_agent,
+			'ip'              => $stored['ip'],
+			'client_type'     => $client_type,
+			'signature_agent' => $signature_agent,
+			'ans_name'        => $ans_name,
+			'same_site'       => $same_site,
+			'arguments'       => mb_substr( (string) $arguments, 0, 500 ),
+			'ua_full'         => self::retains_full() ? self::fit_full_user_agent( self::user_agent() ) : '',
+			'held'            => $stored['held'],
+			'sig_check'       => $signature['check'],
+			'sig_data'        => $signature['data'],
+		);
+		$formats      = array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s' );
+
+		// A verdict that follows from the stored name and address alone is written now (1.77.0), so
+		// only rows that need a range list or DNS are left pending. String tests only: no lookup and
+		// no range file on this path. See MMSAR_Agent_Log_Verify::verdict_at_record().
+		$verdict = MMSAR_Agent_Log_Verify::verdict_at_record( $stored_agent, $stored['ip'] );
+		if ( MMSAR_Agent_Log_Verify::PENDING !== $verdict ) {
+			$row['verified']    = $verdict;
+			$row['verified_at'] = $now;
+			$formats[]          = '%s';
+			$formats[]          = '%s';
+		}
+
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Appending to this plugin's own table.
-		$inserted = $wpdb->insert(
-			self::table(),
-			array(
-				'logged_at'       => current_time( 'mysql', true ),
-				'surface'         => mb_substr( $surface, 0, 100 ),
-				'detail'          => self::fit_detail( $detail ),
-				'agent'           => mb_substr( $agent, 0, 120 ),
-				'ip'              => $stored['ip'],
-				'client_type'     => $client_type,
-				'signature_agent' => $signature_agent,
-				'ans_name'        => $ans_name,
-				'same_site'       => $same_site,
-				'arguments'       => mb_substr( (string) $arguments, 0, 500 ),
-				'ua_full'         => self::retains_full() ? self::fit_full_user_agent( self::user_agent() ) : '',
-				'held'            => $stored['held'],
-			),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%d' )
-		);
+		$inserted = $wpdb->insert( self::table(), $row, $formats );
 
 		// Prune every so often rather than on every insert: an append is the cost this request
 		// should pay, and a log a few rows over its limit between prunes is not observable.
@@ -3802,7 +3937,8 @@ class MMSAR_Agent_Log {
 	 * Settles rows past the retention period: reduces held addresses, clears full user-agents.
 	 *
 	 * Runs alongside pruning and when the Agent Log screen opens, in small batches, rather than on
-	 * cron, which this plugin promises not to use. The screen is what covers a log that has been
+	 * cron. (The plugin's one scheduled job, since 1.77.0, is the hourly identity check; this was
+	 * left as it was because it already keeps up.) The screen is what covers a log that has been
 	 * switched off and receives no inserts. It runs whichever way the switch is set: turning it off
 	 * does not stop the clock on what was already kept.
 	 *

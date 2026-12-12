@@ -3234,4 +3234,34 @@ return array(
 		),
 		'v6'       => array(),
 	),
+	// Apryco — AprycoBot (1.77.0). Four single addresses, re-read raw on 2026-12-08 (creationTime
+	// 2026-11-30), unchanged from the 2026-12-07 bot watch. Apryco also documents forward-confirmed
+	// reverse DNS under apryco.com, which is in VERIFY_HOSTS; one of the four (167.233.108.67) has no
+	// PTR, so the list is what covers it.
+	// Source: https://apryco.com/bot/ips.json.
+	'apryco'             => array(
+		'captured' => '2026-12-07',
+		'v4'       => array(
+			'46.4.88.87/32',
+			'23.88.37.78/32',
+			'23.88.34.247/32',
+			'167.233.108.67/32',
+		),
+		'v6'       => array(),
+	),
+	// Epochal — Epochal-Search (1.77.0). Four single addresses, re-read raw on 2026-12-08
+	// (creationTime 2026-11-26), unchanged from the 2026-12-07 bot watch, where all four logged
+	// addresses were inside. No reverse DNS on any of them. Epochal-User is documented separately
+	// with no published check and is not recognised.
+	// Source: https://crawler.epochal.com/crawler/epochal-search.json.
+	'epochal'            => array(
+		'captured' => '2026-12-07',
+		'v4'       => array(
+			'129.153.73.166/32',
+			'144.24.14.84/32',
+			'161.153.35.148/32',
+			'129.153.206.251/32',
+		),
+		'v6'       => array(),
+	),
 );

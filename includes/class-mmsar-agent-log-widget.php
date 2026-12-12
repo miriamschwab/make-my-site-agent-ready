@@ -27,9 +27,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * **Nothing here verifies anything on render, and it must stay that way.** Identity checks make DNS
  * lookups, and `gethostbyaddr()` has no timeout PHP can set and can block for seconds. The standing
- * rule is that they run from `manage_options`-gated call sites only, never on a schedule and never
- * in a path that serves content — and the dashboard is the first screen an administrator opens, so
- * resolving a trickle of addresses on every load would be the worst place of the three to do it.
+ * rule is that they run from `manage_options`-gated call sites or the hourly background pass
+ * (1.77.0), never in a path that serves content — and the dashboard is the first screen an
+ * administrator opens, so resolving a trickle of addresses on every load would make every person
+ * who lands there wait for lookups they did not ask for.
  * This widget only *counts*, with plain grouped queries against the plugin's own table, and its
  * buttons post to MMSAR_Agent_Log_Page's existing gated handlers. It is not a verification call
  * site.
@@ -112,18 +113,13 @@ class MMSAR_Agent_Log_Widget {
 
 		self::render_top_insight();
 
-		// On any site running this, a non-zero forged count is the headline finding — it is the one
-		// thing here that changes how every other number should be read. Shown before the entries
-		// rather than as a column on them, because it is a fact about the whole log.
-		if ( $failed > 0 ) {
-			echo '<p style="margin:0 0 8px;padding:6px 8px;background:#fce8e6;border-left:3px solid #d63638;">';
-			printf(
-				/* translators: %s: number of entries */
-				esc_html( _n( '%s entry forged an AI crawler identity.', '%s entries forged an AI crawler identity.', $failed, 'make-my-site-agent-ready' ) ),
-				'<strong>' . esc_html( number_format_i18n( $failed ) ) . '</strong>'
-			);
-			echo '</p>';
-		}
+		// The spoofed count is the headline finding — the one thing here that changes how every other
+		// number should be read — and while anything is unchecked it is only a count so far. The
+		// sentence is the Agent Log screen's, word for word (1.77.0), so the two places can no longer
+		// describe the same numbers differently.
+		echo '<p style="margin:0 0 8px;">';
+		MMSAR_Agent_Log_Page::render_identity_headline( $failed, $pending );
+		echo '</p>';
 
 		self::render_identity_section( $pending, $recheckable );
 		self::render_entries();
@@ -139,19 +135,13 @@ class MMSAR_Agent_Log_Widget {
 	 * @return void
 	 */
 	private static function render_identity_section( $pending, $recheckable ) {
+		// The counts themselves are in the headline above; this is what they are made of and what can
+		// be done about them.
 		if ( $pending < 1 && $recheckable < 1 ) {
-			echo '<p style="margin:0 0 8px;color:#646970;">' . esc_html__( 'Every logged request has been identity-checked.', 'make-my-site-agent-ready' ) . '</p>';
 			return;
 		}
 
 		if ( $pending > 0 ) {
-			echo '<p style="margin:0 0 4px;">';
-			printf(
-				/* translators: %s: number of entries */
-				esc_html( _n( '%s request has not been identity-checked yet.', '%s requests have not been identity-checked yet.', $pending, 'make-my-site-agent-ready' ) ),
-				'<strong>' . esc_html( number_format_i18n( $pending ) ) . '</strong>'
-			);
-			echo '</p>';
 			self::render_breakdown( $pending );
 		}
 
@@ -225,7 +215,10 @@ class MMSAR_Agent_Log_Widget {
 			);
 		}
 
-		echo '<p class="description" style="margin:0 0 8px;">' . esc_html( implode( ', ', $parts ) ) . '</p>';
+		echo '<p class="description" style="margin:0 0 8px;">';
+		/* translators: %s: comma-separated list of crawler names with counts */
+		echo esc_html( sprintf( __( 'Not checked yet: %s', 'make-my-site-agent-ready' ), implode( ', ', $parts ) ) );
+		echo '</p>';
 	}
 
 	/**
@@ -336,15 +329,15 @@ class MMSAR_Agent_Log_Widget {
 
 			echo '<p style="margin:0 0 8px;padding:6px 8px;background:#f0f6fc;border-left:3px solid #72aee6;">';
 			printf(
-				/* translators: 1: number of entries, 2: number of IP addresses */
-				esc_html__( 'Checked %1$s entries across %2$s addresses.', 'make-my-site-agent-ready' ),
+				/* translators: 1: number of requests, 2: number of IP addresses */
+				esc_html__( 'Checked %1$s requests. %2$s addresses needed a DNS lookup.', 'make-my-site-agent-ready' ),
 				esc_html( number_format_i18n( $rows ) ),
 				esc_html( number_format_i18n( $ips ) )
 			);
 			echo ' ';
 			echo $finished
 				? esc_html__( 'Nothing is left unchecked.', 'make-my-site-agent-ready' )
-				: esc_html__( 'More are still unchecked — press it again to continue.', 'make-my-site-agent-ready' );
+				: esc_html__( 'Some requests are still not checked yet. Press it again, or leave them to the hourly check.', 'make-my-site-agent-ready' );
 			echo '</p>';
 		}
 

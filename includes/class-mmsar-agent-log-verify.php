@@ -20,7 +20,9 @@
  *   about. For them the range file is the only method documented, and it is decisive in both
  *   directions.
  *
- * Nothing here ever runs while serving a visitor. See run_batch() for why, and for where it does.
+ * No DNS lookup here ever runs while serving a visitor. See run_batch() for why, and for where it
+ * does. The one thing that does run while a request is logged is verdict_at_record(), which reads
+ * the stored name and address and nothing else: no lookup, no range file.
  *
  * @package Make_My_Site_Agent_Ready
  */
@@ -79,6 +81,57 @@ class MMSAR_Agent_Log_Verify {
 	 * Wall-clock budget for a "Verify now" pass, in seconds.
 	 */
 	const BUTTON_BUDGET = 20.0;
+
+	/**
+	 * Distinct IPs resolved per hourly background pass (1.77.0).
+	 *
+	 * Sized from miriamschwab.me's log, about a thousand rows a day: once the rows that need no
+	 * lookup are settled without one, a few dozen addresses a day are left that need DNS, so fifty an
+	 * hour clears a day's worth in one run and a refresh-sized backlog within a few hours.
+	 */
+	const CRON_IPS = 50;
+
+	/**
+	 * Wall-clock budget for the hourly background pass, in seconds.
+	 */
+	const CRON_BUDGET = 15.0;
+
+	/**
+	 * Smallest pass budget that also checks Web Bot Auth signatures, in seconds: the hourly check and
+	 * the buttons, not the trickle.
+	 */
+	const SIGNATURE_MIN_BUDGET = 10.0;
+
+	/**
+	 * Most distinct (ip, agent) pairs one pass looks at, lookups or not.
+	 *
+	 * Pairs that need no DNS cost nothing but a database write, so they no longer count against a
+	 * pass's IP limit (1.77.0). This caps how many one pass may walk through on the way to its
+	 * lookups, so a pass is still bounded when nearly everything pending is free.
+	 */
+	const SCAN_PAIRS = 500;
+
+	/**
+	 * The WP-Cron hook for the hourly background pass (1.77.0).
+	 */
+	const CRON_HOOK = 'mmsar_agent_log_verify';
+
+	/**
+	 * Most `nodns` retries one pass makes (1.77.0).
+	 *
+	 * A retry is usually an address with no reverse record, and on live those lookups block for 20
+	 * to 30 seconds each. Waiting rows are taken first; this keeps the retries that follow them from
+	 * turning one pass into minutes when the budget check cannot cut a single blocking call short.
+	 */
+	const RETRY_MAX = 3;
+
+	/**
+	 * Option recording the last hourly pass (1.77.0): when it started and finished, and what it did.
+	 *
+	 * Written once as the pass starts and again when it ends, so a pass that died part-way (a host
+	 * limit, a fatal) shows as started and never finished rather than as nothing at all.
+	 */
+	const LAST_RUN_OPTION = 'mmsar_agent_log_verify_last';
 
 	/**
 	 * How long a decided verdict is cached against its IP.
@@ -317,6 +370,11 @@ class MMSAR_Agent_Log_Verify {
 		// resolve back to the same address. The logged address 51.38.13.188 reversed to
 		// srv1-2.larger.io and forward-confirmed on 2026-11-30 (Cloudflare's resolver).
 		'LargerioBot'                         => array( 'larger.io' ),
+		// Added 1.77.0. Apryco — https://apryco.com/bot: each address reverses to
+		// aprycobot-N.apryco.com and back. Re-checked 2026-12-08 on the three listed addresses that
+		// carry a PTR (46.4.88.87, 23.88.37.78, 23.88.34.247), each forward-confirming; the fourth,
+		// 167.233.108.67, has none, which is why Apryco's list is bundled as well, as with RiverBot.
+		'AprycoBot'                           => array( 'apryco.com' ),
 	);
 
 	/**
@@ -419,6 +477,11 @@ class MMSAR_Agent_Log_Verify {
 		// Seobility's list on 2026-11-23. ethicrawl is deliberately absent: its one-address list
 		// did not cover the address its only two logged requests came from (Miriam, 2026-11-23, dev.2).
 		'SeobilityBot'          => 'seobility',
+		// Added 1.77.0. Both lists re-read raw on 2026-12-08: four single addresses each, unchanged
+		// since the 2026-12-07 bot watch. AprycoBot has a suffix above too, so a miss here falls
+		// through to it. Epochal-Search is range-only: its addresses have no reverse DNS.
+		'AprycoBot'             => 'apryco',
+		'Epochal-Search'        => 'epochal',
 	);
 
 	/**
@@ -573,7 +636,7 @@ class MMSAR_Agent_Log_Verify {
 			case self::NODNS:
 				return __( 'No DNS', 'make-my-site-agent-ready' );
 			default:
-				return __( 'Pending', 'make-my-site-agent-ready' );
+				return __( 'Not checked yet', 'make-my-site-agent-ready' );
 		}
 	}
 
@@ -587,28 +650,49 @@ class MMSAR_Agent_Log_Verify {
 	 * **Deliberately never called while serving content.** `gethostbyaddr()` has no timeout that
 	 * PHP exposes and can block for seconds, and `MMSAR_Agent_Log::record()` runs while a `.md`
 	 * file is being handed to the caller — resolving there would put a DNS round trip in front of
-	 * a response. There is no cron either: the session opener states "no cron jobs" as a scope
-	 * promise for this plugin and this is not the feature to break it for.
+	 * a response.
 	 *
-	 * So the cost is paid on read, by the person asking the question: a small trickle when the
-	 * Agent Log screen renders or the `get-agent-log` ability is called, and a large batch when an
-	 * administrator presses "Verify now". Both are authenticated admin contexts.
+	 * Four call sites, none of them serving a visitor: a small trickle when the Agent Log screen
+	 * renders or the `get-agent-log` ability is called, a large batch when an administrator presses
+	 * "Verify now" or "Re-check", and (1.77.0) an hourly WP-Cron pass. Until 1.77.0 the session
+	 * opener promised "no cron jobs" and this had no schedule. The promise was lifted for this one
+	 * job on 2026-12-08, when the unchecked backlog on miriamschwab.me had reached 2,800 rows and
+	 * kept growing, which left every Spoofed count provisional. WP-Cron runs in its own background
+	 * request, so the rule that matters, no lookup in front of a visitor, still holds. See the
+	 * decisions log.
+	 *
+	 * **Most pending rows need no lookup, and since 1.77.0 they no longer take a lookup's place.**
+	 * Before, every distinct (ip, agent) pair counted against `$max_ips`, and on a log that records
+	 * page views most of them were browsers naming no crawler, or crawlers no operator publishes a
+	 * check for: answers that need only the stored name. A ten-address trickle could spend all ten
+	 * on those. Now a pass first settles every pending row whose answer follows from its name alone,
+	 * in a few grouped updates; then walks the remaining pairs, answering the ones a range list, a
+	 * reduced address or a cached verdict decides without counting them; and spends `$max_ips` and
+	 * the budget only on pairs that need DNS.
 	 *
 	 * Work is done per **distinct IP**, not per row, and the verdict is then written to every row
 	 * that shares that IP and claimed agent. On this site's own log that is 634 addresses across
 	 * 1,584 rows, and a single crawler sweep can be 41 rows over 41 addresses; resolving per row
 	 * would do the same lookup dozens of times.
 	 *
-	 * @param int   $max_ips Distinct IPs to resolve at most.
+	 * @param int   $max_ips Distinct IPs to resolve by DNS at most.
 	 * @param float $budget  Wall-clock seconds to spend at most.
-	 * @return array{ips: int, rows: int, verdicts: array<string, int>, exhausted: bool} What was done.
+	 * @return array{ips: int, retries: int, rows: int, settled: int, verdicts: array<string, int>, exhausted: bool, signed: array{checked: int, valid: int, verified: int, unreachable: string[]}} What was done. `ips` counts DNS lookups only, `retries` the ones that were daily `nodns` retries; `settled` counts rows answered from their name alone; `signed` is the Web Bot Auth pass; `rows` counts every row written.
 	 */
 	public static function run_batch( $max_ips = self::TRICKLE_IPS, $budget = self::TRICKLE_BUDGET ) {
 		$done = array(
 			'ips'       => 0,
+			'retries'   => 0,
 			'rows'      => 0,
+			'settled'   => 0,
 			'verdicts'  => array(),
 			'exhausted' => false,
+			'signed'    => array(
+				'checked'     => 0,
+				'valid'       => 0,
+				'verified'    => 0,
+				'unreachable' => array(),
+			),
 		);
 
 		if ( ! MMSAR_Agent_Log::table_exists() ) {
@@ -620,23 +704,47 @@ class MMSAR_Agent_Log_Verify {
 		$started = microtime( true );
 		$slowest = 0.0;
 
-		$pairs = MMSAR_Agent_Log::get_unverified_pairs( $max_ips );
+		$done['settled'] = MMSAR_Agent_Log::settle_by_agent();
+		$done['rows']    = $done['settled'];
+
+		// Web Bot Auth signatures first (1.77.0), with up to half the budget: a valid one settles its
+		// row without a DNS lookup. Not on the one-second trickle, because fetching a key directory
+		// can take seconds, and the screen should open at once.
+		if ( $budget >= self::SIGNATURE_MIN_BUDGET ) {
+			$done['signed'] = MMSAR_Agent_Log_WBA::run_pass( $started + $budget / 2 );
+			$done['rows']  += $done['signed']['verified'];
+		}
+
+		$pairs = MMSAR_Agent_Log::get_unverified_pairs( self::SCAN_PAIRS );
 		if ( ! $pairs ) {
 			$done['exhausted'] = true;
 			return $done;
 		}
 
+		$skipped = false;
 		foreach ( $pairs as $pair ) {
 			$agent = isset( $pair['agent'] ) ? (string) $pair['agent'] : '';
 			$ip    = isset( $pair['ip'] ) ? (string) $pair['ip'] : '';
+			$retry = isset( $pair['waiting'] ) && 0 === (int) $pair['waiting'];
 
-			$lookup_started = microtime( true );
-			$verdict        = self::verdict_for( $agent, $ip );
-			$slowest        = max( $slowest, microtime( true ) - $lookup_started );
-			$rows           = MMSAR_Agent_Log::apply_verdict( $ip, $agent, $verdict );
+			$verdict = self::verdict_without_lookup( $agent, $ip );
+			if ( self::PENDING === $verdict ) {
+				// The lookup limit is reached. Skip this pair rather than stop: the free pairs further
+				// down still get settled, and the skipped one waits for the next pass.
+				if ( $done['ips'] >= $max_ips || ( $retry && $done['retries'] >= self::RETRY_MAX ) ) {
+					$skipped = true;
+					continue;
+				}
+				if ( $retry ) {
+					++$done['retries'];
+				}
+				$lookup_started = microtime( true );
+				$verdict        = self::lookup_verdict( $agent, $ip );
+				$slowest        = max( $slowest, microtime( true ) - $lookup_started );
+				++$done['ips'];
+			}
 
-			++$done['ips'];
-			$done['rows'] += $rows;
+			$done['rows'] += MMSAR_Agent_Log::apply_verdict( $ip, $agent, $verdict );
 			if ( ! isset( $done['verdicts'][ $verdict ] ) ) {
 				$done['verdicts'][ $verdict ] = 0;
 			}
@@ -659,10 +767,118 @@ class MMSAR_Agent_Log_Verify {
 			}
 		}
 
-		// A short pass means the query found fewer distinct pairs than it was allowed, so there is
-		// nothing left waiting.
-		$done['exhausted'] = count( $pairs ) < $max_ips;
+		// A short page means the query found fewer distinct pairs than it was allowed, so there is
+		// nothing left waiting, unless a pair was skipped at the lookup limit.
+		$done['exhausted'] = ! $skipped && count( $pairs ) < self::SCAN_PAIRS;
 		return $done;
+	}
+
+	// -------------------------------------------------------------------------
+	// The hourly background pass (1.77.0)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Hooks the background pass.
+	 *
+	 * @return void
+	 */
+	public static function init() {
+		add_action( self::CRON_HOOK, array( __CLASS__, 'run_scheduled' ) );
+		add_action( 'admin_init', array( __CLASS__, 'sync_schedule' ) );
+	}
+
+	/**
+	 * Keeps the hourly event in step with the log being on.
+	 *
+	 * On `admin_init`, not on every request: a front-end request should not even read the cron
+	 * option on this plugin's account. Switching the log on schedules it the next time anyone opens
+	 * wp-admin; switching it off removes it the same way, so a site that stopped logging does not
+	 * keep a job it has no use for. Deactivation and uninstall clear it too.
+	 *
+	 * @return void
+	 */
+	public static function sync_schedule() {
+		$next = wp_next_scheduled( self::CRON_HOOK );
+		if ( MMSAR_Agent_Log::is_active() ) {
+			if ( ! $next ) {
+				wp_schedule_event( time() + MINUTE_IN_SECONDS, 'hourly', self::CRON_HOOK );
+			}
+			return;
+		}
+		if ( $next ) {
+			self::unschedule();
+		}
+	}
+
+	/**
+	 * Removes the hourly event.
+	 *
+	 * @return void
+	 */
+	public static function unschedule() {
+		wp_clear_scheduled_hook( self::CRON_HOOK );
+	}
+
+	/**
+	 * The hourly pass itself.
+	 *
+	 * Runs whether or not the log is still on, because rows already recorded can still be pending;
+	 * sync_schedule() is what removes the event once the log is off.
+	 *
+	 * @return void
+	 */
+	public static function run_scheduled() {
+		$started = time();
+		update_option(
+			self::LAST_RUN_OPTION,
+			array( 'started' => $started ),
+			false
+		);
+		$clock = microtime( true );
+		$done  = self::run_batch( self::CRON_IPS, self::CRON_BUDGET );
+		update_option(
+			self::LAST_RUN_OPTION,
+			array(
+				'started'  => $started,
+				'finished' => time(),
+				'seconds'  => round( microtime( true ) - $clock, 1 ),
+				'done'     => $done,
+			),
+			false
+		);
+	}
+
+	/**
+	 * What the hourly pass last did, for the screen and the ability.
+	 *
+	 * @return array{scheduled: bool, next_run: string, last_started: string, last_finished: string, seconds: float|null, lookups: int, retries: int, rows: int, signatures_checked: int, signatures_valid: int, unreachable_directories: string[], died: bool}
+	 */
+	public static function last_run() {
+		$next     = wp_next_scheduled( self::CRON_HOOK );
+		$last     = get_option( self::LAST_RUN_OPTION, array() );
+		$last     = is_array( $last ) ? $last : array();
+		$done     = isset( $last['done'] ) && is_array( $last['done'] ) ? $last['done'] : array();
+		$sig      = isset( $done['signed'] ) && is_array( $done['signed'] ) ? $done['signed'] : array();
+		$fmt      = static function ( $time ) {
+			return $time ? gmdate( 'Y-m-d H:i:s', (int) $time ) : '';
+		};
+		$started  = isset( $last['started'] ) ? (int) $last['started'] : 0;
+		$finished = isset( $last['finished'] ) ? (int) $last['finished'] : 0;
+		return array(
+			'scheduled'               => false !== $next,
+			'next_run'                => $fmt( $next ),
+			'last_started'            => $fmt( $started ),
+			'last_finished'           => $fmt( $finished ),
+			'seconds'                 => isset( $last['seconds'] ) ? (float) $last['seconds'] : null,
+			'lookups'                 => isset( $done['ips'] ) ? (int) $done['ips'] : 0,
+			'retries'                 => isset( $done['retries'] ) ? (int) $done['retries'] : 0,
+			'rows'                    => isset( $done['rows'] ) ? (int) $done['rows'] : 0,
+			'signatures_checked'      => isset( $sig['checked'] ) ? (int) $sig['checked'] : 0,
+			'signatures_valid'        => isset( $sig['valid'] ) ? (int) $sig['valid'] : 0,
+			'unreachable_directories' => isset( $sig['unreachable'] ) && is_array( $sig['unreachable'] ) ? array_values( array_map( 'strval', $sig['unreachable'] ) ) : array(),
+			// Started more than ten minutes ago and never finished: the pass was cut off.
+			'died'                    => $started > 0 && $finished < $started && time() - $started > 10 * MINUTE_IN_SECONDS,
+		);
 	}
 
 	/**
@@ -673,20 +889,102 @@ class MMSAR_Agent_Log_Verify {
 	 * @return string One of the verdict constants.
 	 */
 	public static function verdict_for( $agent, $ip ) {
-		$claimed = self::claimed_operator_key( $agent );
+		$verdict = self::verdict_without_lookup( $agent, $ip );
+		return self::PENDING === $verdict ? self::lookup_verdict( $agent, $ip ) : $verdict;
+	}
 
+	/**
+	 * The verdict a stored agent value earns from its name alone, whatever the address.
+	 *
+	 * Three answers need nothing but the name: no recognised crawler is claimed (`unclaimed`), a
+	 * user-run client sent it (`client`), or the claimed crawler's operator publishes no method this
+	 * release knows (`unverifiable`). Anything else depends on the address and returns pending.
+	 * Shared by the grouped settle in MMSAR_Agent_Log::settle_by_agent() and by
+	 * verdict_without_lookup(), so the grouped answer and the per-pair answer cannot drift apart.
+	 *
+	 * @param string $agent Agent value as stored in the log.
+	 * @return string `unclaimed`, `client`, `unverifiable`, or pending.
+	 */
+	public static function verdict_for_agent( $agent ) {
 		// No known crawler name in the user-agent, so there is no claim to check. Answered before
 		// any lookup: most unbranded traffic lands here and none of it should cost a DNS query.
-		if ( '' === $claimed ) {
+		if ( '' === self::claimed_operator_key( $agent ) ) {
 			return self::UNCLAIMED;
 		}
 
 		// A user-run client, answered before anything about the address. Its rows are stored at
-		// network precision, so the reduced-address test below would otherwise call them
-		// `unverifiable`; and no range check could ever pass them, because the request came from
-		// the person's own machine. No lookup, no cache: the answer is in the string.
+		// network precision, so the reduced-address test would otherwise call them `unverifiable`;
+		// and no range check could ever pass them, because the request came from the person's own
+		// machine. No lookup, no cache: the answer is in the string.
 		if ( MMSAR_Agent_Log::is_user_run_client( $agent ) ) {
 			return self::CLIENT;
+		}
+
+		// A crawler name we recognise well enough to log but whose operator publishes neither
+		// method here. Not a judgement about the caller — an admission about this plugin.
+		if ( ! self::has_method( $agent ) ) {
+			return self::UNVERIFIABLE;
+		}
+
+		return self::PENDING;
+	}
+
+	/**
+	 * The verdict a row can be given the moment it is logged, or pending (1.77.0).
+	 *
+	 * Runs inside MMSAR_Agent_Log::record(), which is a serve path, so it is held to what that path
+	 * may do: string tests on the stored name and address. **No DNS and no range file.** Whether an
+	 * operator has a method is read from the maps' keys rather than from has_method(), which would
+	 * load `data/crawler-ranges.php`; a group a filter has emptied therefore leaves the row pending,
+	 * and the next pass settles it correctly. Pending is always a safe answer here; a wrong decided
+	 * one is not, so anything uncertain stays pending.
+	 *
+	 * @param string $agent Agent value exactly as it will be stored.
+	 * @param string $ip    Address exactly as it will be stored.
+	 * @return string `unclaimed`, `client`, `unverifiable`, or pending.
+	 */
+	public static function verdict_at_record( $agent, $ip ) {
+		$claimed = self::claimed_operator_key( $agent );
+		if ( '' === $claimed ) {
+			return self::UNCLAIMED;
+		}
+		if ( MMSAR_Agent_Log::is_user_run_client( $agent ) ) {
+			return self::CLIENT;
+		}
+
+		$hosts       = self::verify_hosts();
+		$could_check = ! empty( $hosts[ $claimed ] )
+			|| isset( self::VERIFY_RANGES[ $claimed ] )
+			|| isset( self::EXTRA_RANGES[ $claimed ] );
+		if ( ! $could_check ) {
+			return self::UNVERIFIABLE;
+		}
+
+		// Stored at network precision, so no range or hostname can settle it. See
+		// verdict_without_lookup() for why this is withheld rather than judged.
+		if ( '' !== $ip && filter_var( $ip, FILTER_VALIDATE_IP ) && MMSAR_Agent_Log::anonymize_ip( $ip ) === $ip ) {
+			return self::UNVERIFIABLE;
+		}
+
+		return self::PENDING;
+	}
+
+	/**
+	 * The verdict for one claimed agent and IP if it can be reached without DNS, else pending.
+	 *
+	 * Everything verdict_for() decides before a lookup: the name-only answers, an invalid or reduced
+	 * address, a cached verdict, a hit on the operator's published ranges, and a range miss for an
+	 * operator that publishes no hostname. Only a pair whose operator is verified by reverse DNS,
+	 * that missed any range and has no cached answer, comes back pending.
+	 *
+	 * @param string $agent Claimed agent, as stored in the log.
+	 * @param string $ip    Client IP, as stored in the log.
+	 * @return string One of the verdict constants, or pending when only DNS can answer.
+	 */
+	public static function verdict_without_lookup( $agent, $ip ) {
+		$by_name = self::verdict_for_agent( $agent );
+		if ( self::PENDING !== $by_name ) {
+			return $by_name;
 		}
 
 		if ( '' === $ip || ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
@@ -714,15 +1012,43 @@ class MMSAR_Agent_Log_Verify {
 			return self::UNVERIFIABLE;
 		}
 
-		$cache_key = self::cache_key( $claimed, $ip );
-		$cached    = get_transient( $cache_key );
+		$claimed = self::claimed_operator_key( $agent );
+		$cached  = get_transient( self::cache_key( $claimed, $ip ) );
 		if ( is_string( $cached ) && '' !== $cached ) {
 			return $cached;
 		}
 
+		if ( self::in_operator_ranges( $claimed, $ip ) ) {
+			return self::VERIFIED;
+		}
+
+		$hosts = self::verify_hosts();
+		if ( empty( $hosts[ $claimed ] ) ) {
+			// No hostname method, so the range answer is the whole answer: has_method() already
+			// said a range group exists, and missing it is the spoofing signal for Anthropic and
+			// OpenAI.
+			return self::FAILED;
+		}
+
+		return self::PENDING;
+	}
+
+	/**
+	 * Decides a verdict that needs DNS, and caches it.
+	 *
+	 * Only DNS answers are cached (1.77.0): before, a range answer was cached for a week as well,
+	 * which meant a refreshed range list could not reach a pair until the week was out or Re-check
+	 * forgot it. Range answers are cheap enough to work out every time.
+	 *
+	 * @param string $agent Claimed agent, as stored in the log.
+	 * @param string $ip    Client IP, as stored in the log.
+	 * @return string One of the verdict constants.
+	 */
+	private static function lookup_verdict( $agent, $ip ) {
+		$claimed = self::claimed_operator_key( $agent );
 		$verdict = self::resolve_verdict( $claimed, $ip );
 
-		set_transient( $cache_key, $verdict, self::NODNS === $verdict ? self::NODNS_TTL : self::CACHE_TTL );
+		set_transient( self::cache_key( $claimed, $ip ), $verdict, self::NODNS === $verdict ? self::NODNS_TTL : self::CACHE_TTL );
 
 		return $verdict;
 	}

@@ -3,7 +3,7 @@
  * Plugin Name:       Make My Site Agent-Ready
  * Plugin URI:        https://miriamschwab.me/plugins/make-my-site-agent-ready
  * Description:       Makes your WordPress site ready for AI agents: .md URLs, llms.txt, llms-full.txt, an OpenAPI spec, a read-only MCP server, agent-recoverable 404s, security.txt, api-catalog, Agent Skills discovery, an OKF bundle, Link response headers, Content Signals, a TDMRep reservation header, optional JSON-LD structured data (merges into Yoast's own schema when active), and AI crawler rules in robots.txt.
- * Version:           1.76.0
+ * Version:           1.77.0
  * Author:            Miriam Schwab
  * Author URI:        https://miriamschwab.me
  * License:           GPL-2.0-or-later
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MMSAR_VERSION', '1.76.0' );
+define( 'MMSAR_VERSION', '1.77.0' );
 define( 'MMSAR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MMSAR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'MMSAR_PLUGIN_FILE', __FILE__ );
@@ -34,6 +34,10 @@ require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log-verify.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log-attribution.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log-signals.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-sf-token.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-sf-bytes.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-structured-fields.php';
+require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log-wba.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log-page.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-agent-log-widget.php';
 require_once MMSAR_PLUGIN_DIR . 'includes/class-mmsar-text-converter.php';
@@ -553,6 +557,8 @@ MMSAR_Meta_Watch::init();
 MMSAR_Regenerate_Notice::init();
 MMSAR_Agent_Search::init();
 MMSAR_Agent_Log::init();
+// The hourly identity check (1.77.0): the plugin's one scheduled job. See MMSAR_Agent_Log_Verify::run_batch().
+MMSAR_Agent_Log_Verify::init();
 MMSAR_Agent_Log_Page::init();
 MMSAR_Agent_Log_Widget::init();
 // The one thing this plugin prints that runs in a visitor's browser, so it is gated twice: the agent
@@ -1154,6 +1160,7 @@ register_deactivation_hook( __FILE__, 'mmsar_deactivate' );
  */
 function mmsar_deactivate() {
 	flush_rewrite_rules();
+	MMSAR_Agent_Log_Verify::unschedule();
 }
 
 /**

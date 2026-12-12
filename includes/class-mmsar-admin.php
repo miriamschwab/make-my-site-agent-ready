@@ -924,6 +924,23 @@ class MMSAR_Admin {
 	}
 
 	/**
+	 * The Web Bot Auth switch (1.77.0).
+	 *
+	 * @return void
+	 */
+	public static function render_agent_log_wba_field() {
+		echo '<label><input type="checkbox" name="' . esc_attr( MMSAR_Agent_Log_WBA::OPTION ) . '" value="1" ' . checked( true, MMSAR_Agent_Log_WBA::is_enabled(), false ) . '> ';
+		esc_html_e( 'Check the signatures crawlers attach to their requests', 'make-my-site-agent-ready' );
+		echo '</label>';
+		echo '<p class="description">';
+		esc_html_e( 'Some crawlers sign each request with a key they publish (Web Bot Auth). With this on, a signed request from a known operator is checked against that operator\'s published key, and a valid signature counts as proof of who sent it. The check runs in the background once an hour, never while a page is being served.', 'make-my-site-agent-ready' );
+		echo '</p>';
+		echo '<p class="description">';
+		esc_html_e( 'Checking means this site downloads each operator\'s public key file, from a fixed list of operators built into the plugin. Nothing about your site or its visitors is sent. A signature that does not check out is never counted as spoofing on its own, and a valid one changes nothing about what a crawler is allowed to fetch.', 'make-my-site-agent-ready' );
+		echo '</p>';
+	}
+
+	/**
 	 * Sanitizes an on/off checkbox stored as '1' or ''.
 	 *
 	 * @param mixed $value Submitted value.
@@ -1267,6 +1284,15 @@ class MMSAR_Admin {
 
 		register_setting(
 			'mmsar_settings_group',
+			MMSAR_Agent_Log_WBA::OPTION,
+			array(
+				'sanitize_callback' => array( __CLASS__, 'sanitize_checkbox_flag' ),
+				'default'           => '',
+			)
+		);
+
+		register_setting(
+			'mmsar_settings_group',
 			MMSAR_Referrals::OPTION,
 			array(
 				'sanitize_callback' => array( __CLASS__, 'sanitize_referrals' ),
@@ -1294,6 +1320,14 @@ class MMSAR_Admin {
 				MMSAR_Agent_Log::RETAIN_OPTION,
 				__( 'Keep full addresses for six months', 'make-my-site-agent-ready' ),
 				array( __CLASS__, 'render_agent_log_retain_field' ),
+				'make-my-site-agent-ready',
+				'mmsar_agent_log'
+			);
+
+			add_settings_field(
+				MMSAR_Agent_Log_WBA::OPTION,
+				__( 'Check Web Bot Auth signatures', 'make-my-site-agent-ready' ),
+				array( __CLASS__, 'render_agent_log_wba_field' ),
 				'make-my-site-agent-ready',
 				'mmsar_agent_log'
 			);

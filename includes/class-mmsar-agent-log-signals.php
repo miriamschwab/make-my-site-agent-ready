@@ -11,7 +11,9 @@
  *    with `tag="web-bot-auth"`) and a `Signature-Agent` naming the operator. Stored as the claimed
  *    origin. **A claim, not a verification**: nothing here fetches the operator's key directory or
  *    checks the signature, and the draft says outright that an unresolved Signature-Agent "is a
- *    claim rather than an identity". Human browsers never sign, so this stores nothing about readers.
+ *    claim rather than an identity". Since 1.77.0 MMSAR_Agent_Log_WBA checks it, separately and
+ *    off the serve path, for allowlisted operators when the owner switches that on. Human browsers
+ *    never sign, so this stores nothing about readers.
  * 2. **Cloud network** — a browser-shaped request, or since 1.55.0 an HTTP-client request, from a
  *    published cloud-provider range. **Derived on read, never stored**, from the address the log
  *    already keeps. That works because almost all
@@ -103,7 +105,7 @@ class MMSAR_Agent_Log_Signals {
 	public static function label( $signal ) {
 		switch ( $signal ) {
 			case self::SIGNED:
-				return __( 'Signed (unverified)', 'make-my-site-agent-ready' );
+				return __( 'Signed', 'make-my-site-agent-ready' );
 			case self::CLOUD:
 				return __( 'Cloud network', 'make-my-site-agent-ready' );
 			case self::ANS:
@@ -146,8 +148,9 @@ class MMSAR_Agent_Log_Signals {
 	 * an identity, and an origin is a bounded, comparable thing to store. A request whose header is
 	 * missing or names nothing usable is stored as UNNAMED, so it still counts as signed.
 	 *
-	 * Deliberately not a verifier. No key is fetched and no signature is checked, and nothing may
-	 * treat the result as an identity. See the decisions log.
+	 * Deliberately not a verifier. No key is fetched and no signature is checked here, and nothing
+	 * may treat the result as an identity. The check is MMSAR_Agent_Log_WBA's (1.77.0), and only its
+	 * `valid` is an identity. See the decisions log.
 	 *
 	 * @param string $signature       Signature header value.
 	 * @param string $signature_input Signature-Input header value.
@@ -491,16 +494,18 @@ class MMSAR_Agent_Log_Signals {
 	 * The cloud signal is assessed only where cloud_assessed() says so: browser and HTTP-client rows.
 	 *
 	 * @param array $row Stored row.
-	 * @return array{signature_agent: string, ans_name: string, cloud_network: ?string, same_site: ?bool}
+	 * @return array{signature_agent: string, signature_check: string, signature_reason: string, ans_name: string, cloud_network: ?string, same_site: ?bool}
 	 */
 	public static function for_row( $row ) {
 		$client = isset( $row['client_type'] ) ? (string) $row['client_type'] : '';
 		$same   = isset( $row['same_site'] ) && '' !== (string) $row['same_site'] ? ( 1 === (int) $row['same_site'] ) : null;
 		return array(
-			'signature_agent' => isset( $row['signature_agent'] ) ? (string) $row['signature_agent'] : '',
-			'ans_name'        => isset( $row['ans_name'] ) ? (string) $row['ans_name'] : '',
-			'cloud_network'   => self::cloud_assessed( $client ) ? self::cloud_network( isset( $row['ip'] ) ? (string) $row['ip'] : '' ) : null,
-			'same_site'       => $same,
+			'signature_agent'  => isset( $row['signature_agent'] ) ? (string) $row['signature_agent'] : '',
+			'signature_check'  => isset( $row['sig_check'] ) ? (string) $row['sig_check'] : '',
+			'signature_reason' => isset( $row['sig_note'] ) && '' !== (string) $row['sig_note'] ? MMSAR_Agent_Log_WBA::reason_from_note( (string) $row['sig_note'] ) : '',
+			'ans_name'         => isset( $row['ans_name'] ) ? (string) $row['ans_name'] : '',
+			'cloud_network'    => self::cloud_assessed( $client ) ? self::cloud_network( isset( $row['ip'] ) ? (string) $row['ip'] : '' ) : null,
+			'same_site'        => $same,
 		);
 	}
 
