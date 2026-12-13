@@ -1027,8 +1027,11 @@ class MMSAR_Agent_Log_Page {
 		$verification = MMSAR_Agent_Log::get_verification_summary();
 		$unchecked    = (int) $verification['pending'];
 		$spoofed_sub  = $unchecked > 0
-			/* translators: %s: number of requests not checked yet */
-			? sprintf( _n( 'So far: %s request not checked yet', 'So far: %s requests not checked yet', $unchecked, 'make-my-site-agent-ready' ), number_format_i18n( $unchecked ) )
+			? sprintf(
+				/* translators: %s: number of requests not checked yet */
+				_n( 'So far: %s request not checked yet', 'So far: %s requests not checked yet', $unchecked, 'make-my-site-agent-ready' ),
+				number_format_i18n( $unchecked )
+			)
 			: self::change_text( (int) $t['spoofed']['now'], $t['spoofed']['previous'] );
 
 		$tiles = array(
@@ -1145,10 +1148,16 @@ class MMSAR_Agent_Log_Page {
 			return __( 'About the same as the 30 days before', 'make-my-site-agent-ready' );
 		}
 		return $pct > 0
-			/* translators: %s: percentage */
-			? sprintf( __( 'Up %s%% on the 30 days before', 'make-my-site-agent-ready' ), number_format_i18n( $pct ) )
-			/* translators: %s: percentage */
-			: sprintf( __( 'Down %s%% on the 30 days before', 'make-my-site-agent-ready' ), number_format_i18n( abs( $pct ) ) );
+			? sprintf(
+				/* translators: %s: percentage */
+				__( 'Up %s%% on the 30 days before', 'make-my-site-agent-ready' ),
+				number_format_i18n( $pct )
+			)
+			: sprintf(
+				/* translators: %s: percentage */
+				__( 'Down %s%% on the 30 days before', 'make-my-site-agent-ready' ),
+				number_format_i18n( abs( $pct ) )
+			);
 	}
 
 	/**
@@ -1797,8 +1806,13 @@ class MMSAR_Agent_Log_Page {
 				// agent column's job is to say what the request claimed to be — replacing it would hide
 				// the forgery that makes the row interesting.
 				echo '<br><span style="font-size:11px;color:#8c8f94;">'
-					/* translators: %s: name of the client a forged crawler identity is attributed to. */
-					. esc_html( sprintf( __( 'spoofed by %s', 'make-my-site-agent-ready' ), $attributed ) )
+					. esc_html(
+						sprintf(
+							/* translators: %s: name of the client a forged crawler identity is attributed to. */
+							__( 'spoofed by %s', 'make-my-site-agent-ready' ),
+							$attributed
+						)
+					)
 					. '</span>';
 			}
 			echo '</td>';
@@ -2370,32 +2384,50 @@ class MMSAR_Agent_Log_Page {
 			} else {
 				$title = '' === $check
 					? __( 'Carried a Web Bot Auth signature. Not checked: this is what the request claims.', 'make-my-site-agent-ready' )
-					/* translators: %s: what the signature check found, such as "signature did not check out" */
-					: sprintf( __( 'Carried a Web Bot Auth signature: %s. A signature that does not check out is never counted as spoofing on its own.', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_WBA::label( $check ) );
+					: sprintf(
+						/* translators: %s: what the signature check found, such as "signature did not check out" */
+						__( 'Carried a Web Bot Auth signature: %s. A signature that does not check out is never counted as spoofing on its own.', 'make-my-site-agent-ready' ),
+						MMSAR_Agent_Log_WBA::label( $check )
+					);
 				if ( '' !== $signals['signature_reason'] ) {
 					/* translators: %s: the rule the signature broke, such as "no key id" */
 					$title .= ' ' . sprintf( __( 'Set aside because: %s.', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_WBA::reason_label( $signals['signature_reason'] ) );
 				}
 				$text = '' === $check
-					/* translators: %s: host the signature claims to come from */
-					? sprintf( __( 'Signed, claims %s', 'make-my-site-agent-ready' ), $host )
-					/* translators: 1: host the signature claims to come from, 2: what the check found */
-					: sprintf( __( 'Signed, claims %1$s (%2$s)', 'make-my-site-agent-ready' ), $host, MMSAR_Agent_Log_WBA::label( $check ) );
+					? sprintf(
+						/* translators: %s: host the signature claims to come from */
+						__( 'Signed, claims %s', 'make-my-site-agent-ready' ),
+						$host
+					)
+					: sprintf(
+						/* translators: 1: host the signature claims to come from, 2: what the check found */
+						__( 'Signed, claims %1$s (%2$s)', 'make-my-site-agent-ready' ),
+						$host,
+						MMSAR_Agent_Log_WBA::label( $check )
+					);
 			}
 			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr( $title ) . '">' . esc_html( $text ) . '</span>';
 		}
 		if ( '' !== $signals['ans_name'] ) {
 			$badges[] = '<span style="' . esc_attr( $style . 'background:#e7f0f8;color:#1d4e7a;' ) . '" title="' . esc_attr__( 'Carried an Agent Name Service proof (a DPoP header with ANS claims). Not verified: this is what the request claims.', 'make-my-site-agent-ready' ) . '">'
-				/* translators: %s: the ANS name the request claims, such as ans://v1.0.0.agent.example.com */
-				. esc_html( sprintf( __( 'ANS, claims %s', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_Signals::ans_name_label( $signals['ans_name'] ) ) )
+				. esc_html(
+					sprintf(
+						/* translators: %s: the ANS name the request claims, such as ans://v1.0.0.agent.example.com */
+						__( 'ANS, claims %s', 'make-my-site-agent-ready' ),
+						MMSAR_Agent_Log_Signals::ans_name_label( $signals['ans_name'] )
+					)
+				)
 				. '</span>';
 		}
 		if ( null !== $signals['cloud_network'] && '' !== $signals['cloud_network'] ) {
 			$partial = MMSAR_Agent_Log_Signals::CLOUD_PARTIAL === $signals['cloud_network'];
 			$text    = $partial
 				? __( 'Possibly a cloud network', 'make-my-site-agent-ready' )
-				/* translators: %s: cloud provider name */
-				: sprintf( __( 'Cloud network (%s)', 'make-my-site-agent-ready' ), MMSAR_Agent_Log_Signals::cloud_label( $signals['cloud_network'] ) );
+				: sprintf(
+					/* translators: %s: cloud provider name */
+					__( 'Cloud network (%s)', 'make-my-site-agent-ready' ),
+					MMSAR_Agent_Log_Signals::cloud_label( $signals['cloud_network'] )
+				);
 			$is_http  = isset( $entry['client_type'] ) && MMSAR_Agent_Log::CLIENT_HTTP === $entry['client_type'];
 			$hint     = $partial
 				? __( 'The stored network only partly overlaps a published cloud range, so which side this request came from cannot be told.', 'make-my-site-agent-ready' )
@@ -2439,8 +2471,11 @@ class MMSAR_Agent_Log_Page {
 		$when  = isset( $entry['verified_at'] ) ? (string) $entry['verified_at'] : '';
 		$stamp = $when ? strtotime( $when . ' UTC' ) : 0;
 		$title = $stamp
-			/* translators: %s: date and time the verdict was reached */
-			? sprintf( __( 'Checked %s', 'make-my-site-agent-ready' ), wp_date( 'Y-m-d H:i', $stamp ) )
+			? sprintf(
+				/* translators: %s: date and time the verdict was reached */
+				__( 'Checked %s', 'make-my-site-agent-ready' ),
+				wp_date( 'Y-m-d H:i', $stamp )
+			)
 			: __( 'Not checked yet', 'make-my-site-agent-ready' );
 
 		return '<span title="' . esc_attr( $title ) . '" style="' . esc_attr( $style ) . 'display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;white-space:nowrap;">'

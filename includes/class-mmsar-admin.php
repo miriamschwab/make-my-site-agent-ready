@@ -58,8 +58,11 @@ class MMSAR_Admin {
 
 		$limit        = MMSAR_Agent_Log::get_limit();
 		$paragraphs[] = $limit > 0
-			/* translators: %s: number of log entries kept */
-			? sprintf( __( 'Only the most recent %s entries are kept; older ones are deleted automatically.', 'make-my-site-agent-ready' ), number_format_i18n( $limit ) )
+			? sprintf(
+				/* translators: %s: number of log entries kept */
+				__( 'Only the most recent %s entries are kept; older ones are deleted automatically.', 'make-my-site-agent-ready' ),
+				number_format_i18n( $limit )
+			)
 			: __( 'These records are kept until an administrator deletes them.', 'make-my-site-agent-ready' );
 
 		wp_add_privacy_policy_content(

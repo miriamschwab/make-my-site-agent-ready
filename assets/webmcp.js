@@ -15,9 +15,35 @@
   if (!mc || typeof mc.registerTool !== 'function') return;
 
   var script = document.currentScript;
+
+  // Tells agents when this page's tools are all registered. Tools arrive late here: after this
+  // script loads, and after the server card is fetched. WebMCP's waitForToolsUntil() (Chrome 160)
+  // takes a promise, and agents wait for it to settle before reading the page's tools. The browser
+  // stops waiting after a timeout, so a promise that never settles can't block an agent.
+  //
+  // The inline loader calls waitForToolsUntil() as soon as it runs, which is much earlier than this
+  // script can, and leaves its resolver on this script element. Passing `done` to it makes the
+  // loader's promise settle when `done` does. A page cached with an older loader has no resolver,
+  // so this script asks the browser itself, which is late but better than nothing. `done` never
+  // rejects.
+  function ready(done) {
+    if (script && typeof script.mmsarToolsReady === 'function') {
+      script.mmsarToolsReady(done);
+      return;
+    }
+    if (typeof mc.waitForToolsUntil !== 'function') return;
+    try {
+      var waiting = mc.waitForToolsUntil(done);
+      if (waiting && typeof waiting.catch === 'function') waiting.catch(function () {});
+    } catch (e) { /* Called too late, say. The tools still register. */ }
+  }
+
   var endpoint = script && script.getAttribute('data-endpoint');
   var cardUrl = script && script.getAttribute('data-card');
-  if (!endpoint || !cardUrl) return;
+  if (!endpoint || !cardUrl) {
+    ready(Promise.resolve());
+    return;
+  }
 
   var nextId = 0;
 
@@ -138,22 +164,31 @@
         return call(tool.name, args);
       }
     };
+    // Returns a promise that settles when the browser has the tool or has refused it, and never
+    // rejects. registerTool()'s own promise resolves once the tool can be read (Chrome 151).
     try {
       var pending = mc.registerTool(definition);
       // Each registration stands alone: one that is refused (a name already taken on this page,
       // say) must not stop the rest.
-      if (pending && typeof pending.catch === 'function') pending.catch(function () {});
+      if (pending && typeof pending.then === 'function') {
+        return pending.then(function () {}, function () {});
+      }
     } catch (e) { /* Same: skip this tool, keep the others. */ }
+    return Promise.resolve();
   }
 
-  fetch(cardUrl, { credentials: 'omit' })
+  var done = fetch(cardUrl, { credentials: 'omit' })
     .then(function (response) { return response.ok ? response.json() : null; })
     .then(function (card) {
+      var registered = [];
       ((card && card.tools) || []).forEach(function (tool) {
         if (tool && tool.name && tool.annotations && tool.annotations.readOnlyHint === true) {
-          register(tool);
+          registered.push(register(tool));
         }
       });
+      return Promise.all(registered);
     })
-    .catch(function () { /* No card, no tools. The page itself is unaffected. */ });
+    .then(function () {}, function () { /* No card, no tools. The page itself is unaffected. */ });
+
+  ready(done);
 })();

@@ -108,6 +108,11 @@ class MMSAR_Agent_Log_WBA {
 	 * not listed here is never fetched, so a forged Signature-Agent cannot make this site request an
 	 * address of the caller's choosing. ChatGPT agent's requests carry a browser user-agent, which
 	 * names no crawler, so a valid chatgpt.com signature confirms ChatGPT-User only.
+	 *
+	 * crawler.epochal.com was added in 1.78.0: 10 signed Epochal-Search requests on the live log
+	 * between 2026-12-11 and 2026-12-12 named it, and its directory answered on 2026-12-12 with one
+	 * Ed25519 key. Epochal-User is documented but has never been seen, so only Epochal-Search is
+	 * confirmed by it.
 	 */
 	const OPERATORS = array(
 		'https://chatgpt.com'              => array( 'ChatGPT-User' ),
@@ -128,6 +133,7 @@ class MMSAR_Agent_Log_WBA {
 		'https://exauser.crawler.exa.ai'   => array( 'ExaUser' ),
 		'https://parallaxsearch.com'       => array( 'SojournerBot' ),
 		'https://agenticweb.wiki'          => array( 'agenticweb-probe' ),
+		'https://crawler.epochal.com'      => array( 'Epochal-Search' ),
 	);
 
 	/**

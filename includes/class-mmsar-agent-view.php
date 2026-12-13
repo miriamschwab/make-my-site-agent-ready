@@ -169,7 +169,8 @@ class MMSAR_Agent_View {
 			}
 			$callable[] = '- **' . $endpoint['title'] . '** — `' . implode( ', ', $endpoint['methods'] ) . ' ' . $endpoint['href'] . '`'
 				. ( '' !== $endpoint['description'] ? "\n  " . $endpoint['description'] : '' )
-				. ( '' !== $endpoint['auth'] ? "\n  Requires: " . $endpoint['auth'] : '' );
+				. ( '' !== $endpoint['auth'] ? "\n  Requires: " . $endpoint['auth'] : '' )
+				. ( '' !== MMSAR_Registry::payment_summary( $endpoint ) ? "\n  " . MMSAR_Registry::payment_summary( $endpoint ) : '' );
 		}
 		if ( $callable ) {
 			$lines[] = '## Actions you can take';

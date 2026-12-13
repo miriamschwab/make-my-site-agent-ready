@@ -197,12 +197,8 @@ class MMSAR_Agent_Log_Widget {
 
 		$parts = array();
 		foreach ( $by_agent as $agent => $count ) {
-			$parts[] = sprintf(
-				/* translators: 1: crawler name, 2: number of entries */
-				__( '%1$s %2$s', 'make-my-site-agent-ready' ),
-				$agent,
-				number_format_i18n( $count )
-			);
+			// Name and count only: nothing to translate (wp i18n audit flags a string with no words).
+			$parts[] = $agent . ' ' . number_format_i18n( $count );
 		}
 
 		// Only ever a shortfall, never negative: pending_by_agent() returns the largest groups.

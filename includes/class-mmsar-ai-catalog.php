@@ -191,7 +191,9 @@ class MMSAR_AI_Catalog {
 				$endpoint['title'],
 				$endpoint['type'] ? $endpoint['type'] : 'application/json',
 				$endpoint['href'],
-				$endpoint['description'],
+				// ARD has no payment field, so a paid endpoint says so in its description, which
+				// is what both a registry's search and the agent reading the entry see.
+				trim( $endpoint['description'] . ' ' . MMSAR_Registry::payment_summary( $endpoint ) ),
 				$endpoint['methods'],
 				// The owner's or the registering plugin's own examples (1.63.0). An endpoint given
 				// none still gets an entry, without the field: a made-up question would misdescribe

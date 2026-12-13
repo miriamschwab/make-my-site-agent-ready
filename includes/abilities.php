@@ -202,7 +202,7 @@ function mmsar_register_abilities() {
 		'make-my-site-agent-ready/list-endpoints',
 		array(
 			'label'               => __( 'List Endpoints', 'make-my-site-agent-ready' ),
-			'description'         => __( 'List the endpoints published in this site\'s agent-facing documents (api-catalog, llms.txt, Agent Skills), showing which are managed on the settings page and which a plugin or theme registered in code, and where each one is actually appearing.', 'make-my-site-agent-ready' ),
+			'description'         => __( 'List the endpoints published in this site\'s agent-facing documents (api-catalog, llms.txt, Agent Skills), showing which are managed on the settings page and which a plugin or theme registered in code, and where each one is actually appearing. Endpoints saved on the settings page but not published are listed too, with the reason in not_published.', 'make-my-site-agent-ready' ),
 			'category'            => 'make-my-site-agent-ready',
 			'output_schema'       => array(
 				'type'       => 'object',
@@ -212,30 +212,49 @@ function mmsar_register_abilities() {
 						'items' => array(
 							'type'       => 'object',
 							'properties' => array(
-								'id'           => array( 'type' => 'string' ),
-								'title'        => array( 'type' => 'string' ),
-								'href'         => array( 'type' => 'string' ),
-								'description'  => array( 'type' => 'string' ),
-								'type'         => array( 'type' => 'string' ),
-								'rel'          => array( 'type' => 'string' ),
-								'methods'      => array(
+								'id'            => array( 'type' => 'string' ),
+								'title'         => array( 'type' => 'string' ),
+								'href'          => array( 'type' => 'string' ),
+								'description'   => array( 'type' => 'string' ),
+								'type'          => array( 'type' => 'string' ),
+								'rel'           => array( 'type' => 'string' ),
+								'methods'       => array(
 									'type'  => 'array',
 									'items' => array( 'type' => 'string' ),
 								),
-								'auth'         => array( 'type' => 'string' ),
-								'queries'      => array(
+								'auth'          => array( 'type' => 'string' ),
+								'queries'       => array(
 									'type'        => 'array',
 									'items'       => array( 'type' => 'string' ),
 									'description' => 'Example questions this endpoint answers, published only as representativeQueries in the AI catalog.',
 								),
-								'managed_here' => array(
+								'payment'       => array(
+									'type'        => array( 'object', 'null' ),
+									'description' => 'Null for a free endpoint. For a paid one (answers 402 Payment Required until paid), the payment described by the code that registered it: protocols, amount, currency, unit and details_url, each empty when not given. Only code can mark an endpoint as paid, never set-endpoint.',
+									'properties'  => array(
+										'protocols'   => array(
+											'type'  => 'array',
+											'items' => array( 'type' => 'string' ),
+										),
+										'amount'      => array( 'type' => 'string' ),
+										'currency'    => array( 'type' => 'string' ),
+										'unit'        => array( 'type' => 'string' ),
+										'details_url' => array( 'type' => 'string' ),
+									),
+								),
+								'managed_here'  => array(
 									'type'        => 'boolean',
 									'description' => 'True when it is stored in this plugin\'s settings and can be changed with set-endpoint. False when a plugin or theme registered it in code, in which case it can only be changed by editing that plugin or theme.',
 								),
-								'published_in' => array(
+								'published_in'  => array(
 									'type'        => 'array',
 									'items'       => array( 'type' => 'string' ),
 									'description' => 'Documents it is actually appearing in right now. Empty when every document it asked for is switched off.',
+								),
+								'not_published' => array(
+									'type'        => 'string',
+									'enum'        => array( 'no_documents', 'no_title', 'invalid_url' ),
+									'description' => 'Only on endpoints saved on the settings page that are not published at all: no_documents (no document ticked), no_title, or invalid_url (not an absolute http(s) URL with a valid host). They can still be fixed with set-endpoint or removed with delete-endpoint.',
 								),
 							),
 						),
@@ -265,9 +284,23 @@ function mmsar_register_abilities() {
 						'methods'      => $endpoint['methods'],
 						'auth'         => $endpoint['auth'],
 						'queries'      => $endpoint['queries'],
+						'payment'      => $endpoint['payment'],
 						'managed_here' => in_array( $endpoint['id'], $stored_ids, true ),
 						'published_in' => $published,
 					);
+				}
+
+				// Rows saved on the settings page that normalize() won't publish never reach
+				// get_endpoints(), so without this an agent could neither see nor remove them.
+				$listed = wp_list_pluck( $out, 'id' );
+				foreach ( MMSAR_Registry::get_stored() as $row ) {
+					if ( ! is_array( $row ) || ! isset( $row['id'] ) || in_array( $row['id'], $listed, true ) ) {
+						continue;
+					}
+					$reason = MMSAR_Registry::unpublished_reason( $row );
+					if ( '' !== $reason ) {
+						$out[] = MMSAR_Registry::unpublished_listing( $row, $reason );
+					}
 				}
 				return array( 'endpoints' => $out );
 			},
@@ -304,7 +337,7 @@ function mmsar_register_abilities() {
 					),
 					'href'        => array(
 						'type'        => 'string',
-						'description' => 'Absolute http(s) URL of the endpoint.',
+						'description' => 'Absolute http(s) URL of the endpoint. A path starting with / is taken as a path on this site.',
 					),
 					'description' => array(
 						'type'        => 'string',
@@ -458,8 +491,11 @@ function mmsar_register_abilities() {
 					'created'      => $created,
 					'published_in' => $published,
 					'message'      => $published
-						/* translators: %s: comma-separated list of document names */
-						? sprintf( __( 'Saved. Now listed in: %s', 'make-my-site-agent-ready' ), implode( ', ', $published ) )
+						? sprintf(
+							/* translators: %s: comma-separated list of document names */
+							__( 'Saved. Now listed in: %s', 'make-my-site-agent-ready' ),
+							implode( ', ', $published )
+						)
 						: __( 'Saved, but not being published: it needs a valid http(s) URL and at least one document that is switched on.', 'make-my-site-agent-ready' ),
 				);
 			},
@@ -539,11 +575,17 @@ function mmsar_register_abilities() {
 				);
 			},
 			'meta'                => array(
-				'mcp'         => array( 'public' => true ),
-				'annotations' => array(
+				'mcp'          => array( 'public' => true ),
+				'annotations'  => array(
 					'readonly'    => false,
 					'destructive' => true,
 					'idempotent'  => true,
+				),
+				// Read by ms-wp-abilities 1.17.0+, whose confirmation gate asks the user in a
+				// form before this runs. Inert on a site without it.
+				'confirmation' => array(
+					'message'      => 'mmsar_confirm_message_delete_endpoint',
+					'irreversible' => false, // The question says so itself, only when there is something to remove.
 				),
 			),
 		)
@@ -1113,4 +1155,47 @@ function mmsar_register_abilities() {
 			),
 		)
 	);
+}
+
+/**
+ * Confirmation question for delete-endpoint, for ms-wp-abilities' gate.
+ *
+ * Names the endpoint and the documents it is listed in right now, which are
+ * the same ones set-endpoint reports.
+ *
+ * @param array $input The ability's input, as validated.
+ * @return string Plain-text question.
+ */
+function mmsar_confirm_message_delete_endpoint( $input ) {
+	$id  = isset( $input['id'] ) ? sanitize_key( (string) $input['id'] ) : '';
+	$row = null;
+	foreach ( MMSAR_Registry::get_stored() as $stored ) {
+		if ( isset( $stored['id'] ) && $stored['id'] === $id ) {
+			$row = $stored;
+			break;
+		}
+	}
+
+	$in_code = false;
+	if ( null === $row ) {
+		foreach ( MMSAR_Registry::get_endpoints() as $existing ) {
+			if ( $existing['id'] === $id ) {
+				$in_code = true;
+				break;
+			}
+		}
+	}
+
+	$documents = array();
+	$valid     = $row ? MMSAR_Registry::normalize( $row ) : null;
+	if ( $valid ) {
+		$labels = MMSAR_Admin::get_surface_labels();
+		foreach ( $valid['surfaces'] as $surface ) {
+			if ( mmsar_feature_enabled( $surface ) ) {
+				$documents[] = $labels[ $surface ] ?? $surface;
+			}
+		}
+	}
+
+	return MMSAR_Registry::removal_question( $id, $row, $in_code, $documents );
 }

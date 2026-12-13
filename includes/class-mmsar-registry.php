@@ -46,6 +46,11 @@ class MMSAR_Registry {
 	const MAX_QUERIES = 5;
 
 	/**
+	 * Most payment protocols kept for one paid endpoint.
+	 */
+	const MAX_PAYMENT_PROTOCOLS = 5;
+
+	/**
 	 * Option holding the endpoints the site owner added on the settings page.
 	 */
 	const OPTION = 'mmsar_endpoints';
@@ -125,6 +130,20 @@ class MMSAR_Registry {
 		 *                        endpoint answers, e.g. 'send a message to the site owner'. Used only
 		 *                        as `representativeQueries` in /.well-known/ai-catalog.json, which is
 		 *                        what an ARD registry indexes for search. Up to five are kept.
+		 *   payment     true|array Optional. Marks the endpoint as paid: it answers HTTP 402 Payment
+		 *                        Required until the caller pays. This plugin only describes the
+		 *                        payment; the code that takes it (a payment plugin, or the endpoint
+		 *                        itself) is what sets this key. `true` says "paid, details in the 402
+		 *                        response". An array may add any of:
+		 *                          protocols   string[] Payment schemes the endpoint accepts, as
+		 *                                      lowercase tokens, e.g. array( 'x402', 'mpp' ).
+		 *                          amount      string   Price as a decimal string, e.g. '0.01'.
+		 *                          currency    string   Currency or asset code, e.g. 'USD', 'USDC'.
+		 *                          unit        string   What the amount buys, e.g. 'request'.
+		 *                          details_url string   Absolute http(s) URL of a pricing page.
+		 *                        Unknown or malformed fields are dropped; the endpoint stays marked
+		 *                        as paid. It is never set from the settings page or set-endpoint, so
+		 *                        an endpoint is only advertised as paid by code that can charge for it.
 		 *
 		 * Invalid entries are dropped rather than published — these documents are read by agents,
 		 * so a malformed entry is worse than a missing one.
@@ -176,6 +195,36 @@ class MMSAR_Registry {
 	}
 
 	/**
+	 * Completes a URL typed without a scheme, as sanitize_rows() stores it.
+	 *
+	 * A path on this site ("/contact") becomes a URL on this site. A protocol-relative
+	 * "//host/path" and a bare domain ("example.com/api") get https. Anything else without a
+	 * scheme, such as "contact" or a sentence, is left as typed: guessing a host from it once
+	 * turned "/relative-path" into https://relative-path, which then got published. Left alone,
+	 * normalize() refuses it and list-endpoints reports it as invalid_url.
+	 *
+	 * @param string $href The URL as typed, trimmed to one line.
+	 * @return string
+	 */
+	public static function complete_href( $href ) {
+		$href = (string) $href;
+		if ( '' === $href || preg_match( '#\s#', $href ) || preg_match( '#^[a-z][a-z0-9+.-]*:#i', $href ) ) {
+			return $href;
+		}
+		if ( '/' === $href[0] && ( strlen( $href ) < 2 || '/' !== $href[1] ) ) {
+			return home_url( $href );
+		}
+		if ( 0 === strpos( $href, '//' ) ) {
+			return 'https:' . $href;
+		}
+		// A host has a dot before any path, query or fragment.
+		if ( preg_match( '#^[^/?\#]+\.[^/?\#]#', $href ) ) {
+			return 'https://' . $href;
+		}
+		return $href;
+	}
+
+	/**
 	 * Cleans the rows submitted by the settings screen for storage.
 	 *
 	 * Deliberately more forgiving than normalize(): storing a row and publishing it are different
@@ -210,9 +259,7 @@ class MMSAR_Registry {
 			// it to work, so supply the scheme rather than failing validation over it. Only for
 			// values that could plausibly be a URL: prefixing a sentence turns obvious nonsense into
 			// something that survives URL escaping (spaces become %20) and looks publishable.
-			if ( '' !== $href && ! preg_match( '#\s#', $href ) && ! preg_match( '#^[a-z][a-z0-9+.-]*:#i', $href ) ) {
-				$href = 'https://' . ltrim( $href, '/' );
-			}
+			$href = self::complete_href( $href );
 
 			// The settings form submits a comma-separated string; the Abilities API submits an array.
 			// Both arrive here, so accept either rather than making one caller reshape for the other.
@@ -329,7 +376,13 @@ class MMSAR_Registry {
 
 		// Only http(s) targets. A relative path cannot be resolved reliably by an agent reading a
 		// document out of context, and a javascript:/data: URI has no business in a link target.
-		$href = isset( $endpoint['href'] ) ? esc_url_raw( trim( (string) $endpoint['href'] ), array( 'http', 'https' ) ) : '';
+		// Checked before escaping: esc_url_raw() prepends http:// to anything without a scheme, so
+		// a stored "contact" would otherwise come out as http://contact and pass the host check.
+		$raw_href = isset( $endpoint['href'] ) ? trim( (string) $endpoint['href'] ) : '';
+		if ( ! preg_match( '#^https?://#i', $raw_href ) ) {
+			return null;
+		}
+		$href = esc_url_raw( $raw_href, array( 'http', 'https' ) );
 		if ( '' === $href ) {
 			return null;
 		}
@@ -404,7 +457,111 @@ class MMSAR_Registry {
 			'skill_url'    => $skill_url,
 			'skill_digest' => $skill_digest,
 			'queries'      => isset( $endpoint['queries'] ) ? self::queries( $endpoint['queries'] ) : array(),
+			'payment'      => isset( $endpoint['payment'] ) ? self::payment( $endpoint['payment'] ) : null,
 		);
+	}
+
+	/**
+	 * Cleans a paid endpoint's payment description.
+	 *
+	 * Any truthy value marks the endpoint as paid, and only the fields that pass validation are
+	 * kept. Dropping the whole marker over one malformed field would advertise a paid endpoint as
+	 * free, which sends an agent into a 402 it was never told about; a paid marker with fewer
+	 * details still tells it the truth.
+	 *
+	 * @param mixed $raw `true`, or an array of payment fields.
+	 * @return array|null Normalized payment fields (each key present, '' or array() when not
+	 *                    given), or null when the endpoint is not paid.
+	 */
+	public static function payment( $raw ) {
+		if ( empty( $raw ) ) {
+			return null;
+		}
+		$raw = is_array( $raw ) ? $raw : array();
+
+		$protocols = array();
+		if ( isset( $raw['protocols'] ) ) {
+			foreach ( (array) $raw['protocols'] as $protocol ) {
+				if ( ! is_scalar( $protocol ) ) {
+					continue;
+				}
+				$protocol = strtolower( trim( (string) $protocol ) );
+				if ( preg_match( '/\A[a-z0-9][a-z0-9.-]{0,31}\z/', $protocol ) && ! in_array( $protocol, $protocols, true ) ) {
+					$protocols[] = $protocol;
+				}
+				if ( count( $protocols ) >= self::MAX_PAYMENT_PROTOCOLS ) {
+					break;
+				}
+			}
+		}
+
+		// A string keeps the price exactly as given. Floats are accepted because code passes 0.01,
+		// and formatted without exponent notation (1.0E-5 is not a price anyone can read).
+		$amount = '';
+		if ( isset( $raw['amount'] ) ) {
+			if ( is_int( $raw['amount'] ) || is_float( $raw['amount'] ) ) {
+				$amount = rtrim( rtrim( sprintf( '%.8F', $raw['amount'] ), '0' ), '.' );
+			} elseif ( is_string( $raw['amount'] ) ) {
+				$amount = trim( $raw['amount'] );
+			}
+			if ( ! preg_match( '/\A\d{1,12}(\.\d{1,18})?\z/', $amount ) ) {
+				$amount = '';
+			}
+		}
+
+		$currency = isset( $raw['currency'] ) && is_scalar( $raw['currency'] ) ? strtoupper( trim( (string) $raw['currency'] ) ) : '';
+		if ( ! preg_match( '/\A[A-Z0-9]{2,10}\z/', $currency ) ) {
+			$currency = '';
+		}
+
+		$unit = isset( $raw['unit'] ) && is_scalar( $raw['unit'] ) ? self::one_line( $raw['unit'], 40 ) : '';
+
+		$details_url = isset( $raw['details_url'] ) && is_scalar( $raw['details_url'] )
+			? esc_url_raw( trim( (string) $raw['details_url'] ), array( 'http', 'https' ) )
+			: '';
+
+		return array(
+			'protocols'   => $protocols,
+			'amount'      => $amount,
+			'currency'    => $currency,
+			'unit'        => $unit,
+			'details_url' => $details_url,
+		);
+	}
+
+	/**
+	 * One plain-text line describing a paid endpoint's payment, for every document that lists it.
+	 *
+	 * Built in one place so llms.txt, SKILL.md, the OpenAPI spec, the AI catalog and the MCP
+	 * overview all say the same thing. States only what was supplied: no price is guessed, and
+	 * "per request" appears only when the registering code said so.
+	 *
+	 * @param array $endpoint Normalized endpoint descriptor.
+	 * @return string E.g. "Paid: 0.01 USDC per request, via x402 or mpp (HTTP 402). Pricing:
+	 *                https://…", or '' for a free endpoint.
+	 */
+	public static function payment_summary( $endpoint ) {
+		if ( empty( $endpoint['payment'] ) || ! is_array( $endpoint['payment'] ) ) {
+			return '';
+		}
+		$payment = $endpoint['payment'];
+
+		$text = 'Paid';
+		if ( '' !== $payment['amount'] ) {
+			$text .= ': ' . $payment['amount'] . ( '' !== $payment['currency'] ? ' ' . $payment['currency'] : '' );
+			if ( '' !== $payment['unit'] ) {
+				$text .= ' per ' . $payment['unit'];
+			}
+		}
+		if ( $payment['protocols'] ) {
+			$last  = array_pop( $payment['protocols'] );
+			$text .= ( '' !== $payment['amount'] ? ',' : '' ) . ' via ' . ( $payment['protocols'] ? implode( ', ', $payment['protocols'] ) . ' or ' : '' ) . $last;
+		}
+		$text .= ' (HTTP 402).';
+		if ( '' !== $payment['details_url'] ) {
+			$text .= ' Pricing: ' . $payment['details_url'];
+		}
+		return $text;
 	}
 
 	/**
@@ -549,6 +706,15 @@ class MMSAR_Registry {
 			if ( '' !== $endpoint['auth'] ) {
 				$line .= ' Auth: ' . self::md_text( rtrim( $endpoint['auth'], '.' ) ) . '.';
 			}
+			$payment = self::payment_summary( $endpoint );
+			if ( '' !== $payment ) {
+				// The pricing link goes last, so no sentence runs on straight after a bare URL.
+				$parts = explode( ' Pricing: ', $payment, 2 );
+				$line .= ' ' . self::md_text( $parts[0] ) . ' Without payment it answers 402 Payment Required with instructions; pay as they say and retry.';
+				if ( isset( $parts[1] ) ) {
+					$line .= ' Pricing: ' . self::md_text( $parts[1] );
+				}
+			}
 			$lines[] = $line;
 		}
 
@@ -599,6 +765,128 @@ class MMSAR_Registry {
 		if ( '' !== $endpoint['auth'] ) {
 			$facts[] = 'auth: ' . $endpoint['auth'];
 		}
+		$payment = self::payment_summary( $endpoint );
+		if ( '' !== $payment ) {
+			// Lowercase and without sentence punctuation, to sit in the parenthesis like the rest:
+			// "paid: 0.01 USDC per request, via x402 (HTTP 402), pricing: https://…".
+			$facts[] = lcfirst( rtrim( str_replace( '. Pricing: ', ', pricing: ', $payment ), '.' ) );
+		}
 		return implode( ' · ', $facts );
+	}
+
+	/**
+	 * The question asked before delete-endpoint runs.
+	 *
+	 * The confirmation gate in ms-wp-abilities shows this to the user in a form and
+	 * runs the deletion only on a yes (the ability's `confirmation` meta). Kept
+	 * here, free of the ability code, so it can be unit-tested. A wrong id still
+	 * gets a clear question, saying the call will fail, rather than no question.
+	 *
+	 * @param string     $id        Endpoint id as given.
+	 * @param array|null $row       The stored row with that id, or null.
+	 * @param bool       $in_code   Whether a plugin or theme registered that id in code.
+	 * @param string[]   $documents Names of the documents the endpoint is listed in now.
+	 * @return string Plain-text question.
+	 */
+	public static function removal_question( $id, $row, $in_code, array $documents ) {
+		$id = self::one_line( (string) $id, 80 );
+		if ( ! is_array( $row ) ) {
+			if ( $in_code ) {
+				return sprintf(
+					/* translators: %s: endpoint id. */
+					__( 'Remove the endpoint "%s"? A plugin or theme registered it in code, so it can\'t be removed here and this will fail.', 'make-my-site-agent-ready' ),
+					$id
+				);
+			}
+			return sprintf(
+				/* translators: %s: endpoint id. */
+				__( 'Remove the endpoint "%s"? No endpoint with that id is managed on the settings page, so this will fail.', 'make-my-site-agent-ready' ),
+				$id
+			);
+		}
+
+		$title = isset( $row['title'] ) ? self::one_line( (string) $row['title'], 120 ) : '';
+		$href  = isset( $row['href'] ) ? self::one_line( (string) $row['href'], 200 ) : '';
+		$name  = '' !== $title ? $title : ( '' !== $href ? $href : $id );
+		$where = '' !== $href && $href !== $name ? ' (' . $href . ')' : '';
+
+		if ( $documents ) {
+			return sprintf(
+				/* translators: 1: endpoint title, 2: " (URL)" or empty, 3: comma-separated document names. */
+				__( 'Remove the endpoint "%1$s"%2$s from the settings page? It is listed in %3$s and will stop appearing there. This can\'t be undone.', 'make-my-site-agent-ready' ),
+				$name,
+				$where,
+				implode( ', ', array_map( 'strval', $documents ) )
+			);
+		}
+		return sprintf(
+			/* translators: 1: endpoint title, 2: " (URL)" or empty. */
+			__( 'Remove the endpoint "%1$s"%2$s from the settings page? It isn\'t listed in any document right now. This can\'t be undone.', 'make-my-site-agent-ready' ),
+			$name,
+			$where
+		);
+	}
+
+	/**
+	 * Why a stored row is not published, for list-endpoints.
+	 *
+	 * The settings form saves rows that normalize() refuses to publish: no
+	 * documents ticked, no title, or a URL it won't put in a document. They
+	 * stay in storage, so an agent must be able to see them and why. The
+	 * reasons are worked out by retrying normalize() with each requirement met,
+	 * so they can't drift from the rules there.
+	 *
+	 * @param mixed $row A stored row.
+	 * @return string '' when it publishes, else no_documents, no_title or invalid_url.
+	 */
+	public static function unpublished_reason( $row ) {
+		if ( ! is_array( $row ) ) {
+			return 'invalid_url';
+		}
+		if ( null !== self::normalize( $row ) ) {
+			return '';
+		}
+		$row['surfaces'] = self::SURFACES;
+		if ( null !== self::normalize( $row ) ) {
+			return 'no_documents';
+		}
+		if ( '' === trim( (string) ( $row['title'] ?? '' ) ) ) {
+			$row['title'] = 'Untitled';
+			if ( null !== self::normalize( $row ) ) {
+				return 'no_title';
+			}
+		}
+		return 'invalid_url';
+	}
+
+	/**
+	 * A stored row that isn't published, shaped like a list-endpoints entry.
+	 *
+	 * @param array  $row    The stored row.
+	 * @param string $reason From unpublished_reason().
+	 * @return array List entry with published_in empty and not_published set.
+	 */
+	public static function unpublished_listing( array $row, $reason ) {
+		$text    = static function ( $key, $limit ) use ( $row ) {
+			return isset( $row[ $key ] ) && is_scalar( $row[ $key ] ) ? self::one_line( (string) $row[ $key ], $limit ) : '';
+		};
+		$strings = static function ( $key ) use ( $row ) {
+			return isset( $row[ $key ] ) && is_array( $row[ $key ] ) ? array_values( array_map( 'strval', array_filter( $row[ $key ], 'is_scalar' ) ) ) : array();
+		};
+		return array(
+			'id'            => $text( 'id', 80 ),
+			'title'         => $text( 'title', 120 ),
+			'href'          => $text( 'href', 500 ),
+			'description'   => $text( 'description', 500 ),
+			'type'          => $text( 'type', 100 ),
+			'rel'           => $text( 'rel', 40 ),
+			'methods'       => $strings( 'methods' ),
+			'auth'          => $text( 'auth', 200 ),
+			'queries'       => $strings( 'queries' ),
+			'payment'       => null,
+			'managed_here'  => true,
+			'published_in'  => array(),
+			'not_published' => (string) $reason,
+		);
 	}
 }

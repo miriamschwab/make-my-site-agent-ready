@@ -1448,7 +1448,8 @@ class MMSAR_MCP {
 				continue;
 			}
 			$callable[] = '- **' . $endpoint['title'] . '** — `' . implode( ', ', $endpoint['methods'] ) . ' ' . $endpoint['href'] . '`'
-				. ( '' !== $endpoint['description'] ? ' — ' . $endpoint['description'] : '' );
+				. ( '' !== $endpoint['description'] ? ' — ' . $endpoint['description'] : '' )
+				. ( '' !== MMSAR_Registry::payment_summary( $endpoint ) ? ' ' . MMSAR_Registry::payment_summary( $endpoint ) : '' );
 		}
 
 		if ( empty( $callable ) ) {

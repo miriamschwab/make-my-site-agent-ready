@@ -513,11 +513,13 @@ class MMSAR_Meta_Watch {
 
 		$items = '';
 		foreach ( array_slice( $findings, 0, 10 ) as $finding ) {
-			$text = 'noise' === $finding['kind']
+			if ( 'noise' === $finding['kind'] ) {
 				/* translators: 1: custom field name, 2: number of checks, 3: date. */
-				? __( '%1$s: %2$d checks that changed nothing on %3$s.', 'make-my-site-agent-ready' )
+				$text = __( '%1$s: %2$d checks that changed nothing on %3$s.', 'make-my-site-agent-ready' );
+			} else {
 				/* translators: 1: custom field name, 2: number of rebuilds, 3: date. */
-				: __( '%1$s: %2$d Markdown rebuilds on %3$s, each clearing the cached llms.txt files.', 'make-my-site-agent-ready' );
+				$text = __( '%1$s: %2$d Markdown rebuilds on %3$s, each clearing the cached llms.txt files.', 'make-my-site-agent-ready' );
+			}
 			$items .= '<li>' . esc_html( sprintf( $text, $finding['key'], $finding['count'], $finding['day'] ) ) . '</li>';
 		}
 		$result['label']       = __( 'A custom field is causing frequent Markdown checks', 'make-my-site-agent-ready' );

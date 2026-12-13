@@ -770,6 +770,10 @@ class MMSAR_OpenAPI {
 			if ( ! empty( $endpoint['auth'] ) && 'none' !== strtolower( $endpoint['auth'] ) ) {
 				$description = trim( $description . ' Authentication: ' . $endpoint['auth'] . '.' );
 			}
+			$payment = MMSAR_Registry::payment_summary( $endpoint );
+			if ( '' !== $payment ) {
+				$description = trim( $description . ' ' . $payment );
+			}
 
 			foreach ( $methods as $method ) {
 				$method = strtolower( $method );
@@ -797,6 +801,24 @@ class MMSAR_OpenAPI {
 				);
 				if ( '' !== $description ) {
 					$operation['description'] = $description;
+				}
+				// A paid endpoint states its 402 explicitly, ahead of the 4XX range, and carries the
+				// payment fields in an `x-payment` extension (OpenAPI allows `x-` keys on an
+				// operation). Only the fields the registering code supplied are included.
+				if ( ! empty( $endpoint['payment'] ) ) {
+					$operation['responses'] = array(
+						'402' => array( 'description' => 'Payment required. The response says how to pay; pay and retry the request.' ),
+					) + $operation['responses'];
+					$operation['x-payment'] = array_filter(
+						$endpoint['payment'],
+						static function ( $value ) {
+							return array() !== $value && '' !== $value;
+						}
+					);
+					if ( ! $operation['x-payment'] ) {
+						// Paid with no details: still an object in JSON, not an empty list.
+						$operation['x-payment'] = (object) array();
+					}
 				}
 				// The registry has no field for a request body's shape, so say that it takes one and
 				// leave the schema open rather than inventing properties the endpoint may not accept.

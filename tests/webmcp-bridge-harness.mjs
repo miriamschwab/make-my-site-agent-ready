@@ -3,6 +3,12 @@
 //
 // Input on stdin: { "endpoint": { "reject": true } | { "status": 200, "body": <object> | <string> } }
 // A string body is sent as non-JSON text. Used by tests/WebMcpErrorsTest.php.
+//
+// Or, to check how the bridge tells agents its tools are ready (tests/WebMcpReadyTest.php):
+// { "ready": "loader" | "browser" | "none", "card": "ok" | "missing" | "unreachable" }
+// "loader": the inline loader left a resolver on the script element. "browser": no resolver, and
+// document.modelContext has waitForToolsUntil(). "none": neither. Prints what was waited on and the
+// order in which tools became available and the promise settled.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -11,14 +17,39 @@ const scenario = JSON.parse(readFileSync(0, 'utf8'));
 const source = readFileSync(fileURLToPath(new URL('../assets/webmcp.js', import.meta.url)), 'utf8');
 
 const tools = [];
+const events = [];
+const waits = [];
 const card = {
   tools: [{
     name: 'list_content',
     description: 'List content.',
     inputSchema: { type: 'object', properties: { topic: { type: 'string' } } },
     annotations: { readOnlyHint: true }
+  }, {
+    name: 'get_content',
+    description: 'Read a page.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+    annotations: { readOnlyHint: true }
   }]
 };
+
+// A tool becomes readable a few turns after registerTool() is called, as it does in Chrome, where
+// the promise resolves once other documents can see the tool.
+function registerTool(definition) {
+  tools.push(definition);
+  return new Promise((resolve) => {
+    setImmediate(() => setImmediate(() => { events.push('available:' + definition.name); resolve(); }));
+  });
+}
+
+const modelContext = { registerTool };
+if (scenario.ready === 'browser') {
+  modelContext.waitForToolsUntil = (promise) => { waits.push({ via: 'browser', promise }); };
+}
+const currentScript = { getAttribute: (key) => ({ 'data-endpoint': '/mcp', 'data-card': '/card' }[key] || null) };
+if (scenario.ready === 'loader') {
+  currentScript.mmsarToolsReady = (promise) => { waits.push({ via: 'loader', promise }); };
+}
 
 function reply(status, body) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -27,13 +58,16 @@ function reply(status, body) {
 
 const context = {
   document: {
-    modelContext: { registerTool: (definition) => { tools.push(definition); return Promise.resolve(); } },
-    currentScript: { getAttribute: (key) => ({ 'data-endpoint': '/mcp', 'data-card': '/card' }[key] || null) }
+    modelContext,
+    currentScript
   },
   navigator: {},
   location: { origin: 'https://example.test', pathname: '/' },
   fetch: async (url) => {
-    if (url === '/card') return reply(200, card);
+    if (url === '/card') {
+      if (scenario.card === 'unreachable') throw new TypeError('Failed to fetch');
+      return scenario.card === 'missing' ? reply(404, '<html>Not found</html>') : reply(200, card);
+    }
     if (scenario.endpoint.reject) throw new TypeError('Failed to fetch');
     return reply(scenario.endpoint.status, scenario.endpoint.body);
   },
@@ -41,6 +75,19 @@ const context = {
 };
 
 vm.runInNewContext(source, context);
+
+if (scenario.ready) {
+  // Whatever was handed over must settle by itself; a bridge that never settles it fails here
+  // rather than hanging, as the browser's own timeout would make it.
+  const outcome = await Promise.race([
+    waits.length ? waits[0].promise.then(() => 'settled', () => 'rejected') : Promise.resolve('nothing'),
+    new Promise((r) => setTimeout(() => r('timeout'), 2000))
+  ]);
+  events.push(outcome);
+  process.stdout.write(JSON.stringify({ waits: waits.map((w) => w.via), events }));
+  process.exit(0);
+}
+
 for (let i = 0; i < 20 && !tools.length; i++) await new Promise((r) => setImmediate(r));
 if (!tools.length) {
   process.stdout.write(JSON.stringify({ harness: 'no tool registered' }));

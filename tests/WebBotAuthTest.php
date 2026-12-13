@@ -557,4 +557,17 @@ final class WebBotAuthTest extends TestCase {
 		$this->assertFalse( MMSAR_Agent_Log_WBA::confirms( 'https://ora.ai', 'GPTBot' ) );
 		$this->assertFalse( MMSAR_Agent_Log_WBA::confirms( 'https://attacker.example', 'OraBot' ) );
 	}
+
+	/**
+	 * Epochal (1.78.0): its signer origin confirms Epochal-Search only. Epochal-User has never been
+	 * seen and is not a recognised crawler, so the origin must not vouch for it, and the bare
+	 * epochal.com origin is not the one its requests name.
+	 */
+	public function test_epochal_signer_confirms_epochal_search_only(): void {
+		$this->assertTrue( MMSAR_Agent_Log_WBA::is_listed( 'https://crawler.epochal.com' ) );
+		$this->assertTrue( MMSAR_Agent_Log_WBA::confirms( 'https://crawler.epochal.com', 'Epochal-Search' ) );
+		$this->assertFalse( MMSAR_Agent_Log_WBA::confirms( 'https://crawler.epochal.com', 'Epochal-User' ) );
+		$this->assertFalse( MMSAR_Agent_Log_WBA::confirms( 'https://crawler.epochal.com', 'OraBot' ) );
+		$this->assertFalse( MMSAR_Agent_Log_WBA::is_listed( 'https://epochal.com' ) );
+	}
 }

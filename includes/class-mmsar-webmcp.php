@@ -438,6 +438,13 @@ class MMSAR_WebMCP {
 	/**
 	 * Prints the loader: a feature check that loads the bridge only where WebMCP exists.
 	 *
+	 * Where the browser has waitForToolsUntil() (Chrome 160), the loader also tells agents to wait
+	 * for the bridge, because the bridge registers its tools late: after it downloads and after it
+	 * fetches the server card. The loader runs in the footer, before DOMContentLoaded, which is
+	 * earlier than the bridge can call it. The bridge settles the promise through the resolver left
+	 * on its script element; a failed download settles it too. Agents stop waiting after the
+	 * browser's own timeout in any case.
+	 *
 	 * @return void
 	 */
 	public static function print_loader() {
@@ -446,7 +453,9 @@ class MMSAR_WebMCP {
 		}
 		$code = sprintf(
 			'(function(d,n){var m=d.modelContext||n.modelContext;if(!m||typeof m.registerTool!=="function")return;'
-			. 'var s=d.createElement("script");s.src=%1$s;s.defer=true;s.setAttribute("data-endpoint",%2$s);s.setAttribute("data-card",%3$s);d.head.appendChild(s);})(document,navigator);',
+			. 'var s=d.createElement("script");s.src=%1$s;s.defer=true;s.setAttribute("data-endpoint",%2$s);s.setAttribute("data-card",%3$s);'
+			. 'if(typeof m.waitForToolsUntil==="function"){try{var w=m.waitForToolsUntil(new Promise(function(r){s.mmsarToolsReady=r;s.onerror=function(){r();};}));if(w&&typeof w.catch==="function")w.catch(function(){});}catch(e){}}'
+			. 'd.head.appendChild(s);})(document,navigator);',
 			wp_json_encode( esc_url_raw( self::script_url() ) ),
 			wp_json_encode( esc_url_raw( MMSAR_MCP::endpoint_url() ) ),
 			wp_json_encode( esc_url_raw( home_url( '/.well-known/mcp/server-card.json' ) ) )
