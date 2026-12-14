@@ -386,7 +386,9 @@ final class VerifyBacklogTest extends TestCase {
 			'ClaudeBot off range'         => array( 'ClaudeBot', self::ELSEWHERE, 'failed' ),
 			'Epochal-Search listed'       => array( 'Epochal-Search', '144.24.14.84', 'verified' ),
 			'Epochal-Search off list'     => array( 'Epochal-Search', self::ELSEWHERE, 'failed' ),
-			'AprycoBot listed, no PTR'    => array( 'AprycoBot', '167.233.108.67', 'verified' ),
+			'AprycoBot listed'            => array( 'AprycoBot', '46.4.88.87', 'verified' ),
+			// Withdrawn in 1.79.0: off the list now, so it needs a lookup like any other address.
+			'AprycoBot withdrawn'         => array( 'AprycoBot', '167.233.108.67', '' ),
 			'AprycoBot off list'          => array( 'AprycoBot', self::ELSEWHERE, '' ),
 			'Googlebot'                   => array( 'Googlebot', self::ELSEWHERE, '' ),
 			'Googlebot, not an address'   => array( 'Googlebot', 'nonsense', 'nodns' ),

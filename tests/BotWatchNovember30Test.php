@@ -125,14 +125,22 @@ final class BotWatchNovember30Test extends TestCase {
 	}
 
 	/**
-	 * Every group was captured on 2026-11-30 except Alpost, whose source page is gone, and the two
-	 * groups 1.77.0 added from the 2026-12-07 bot watch.
+	 * Every group was captured on 2026-11-30 except Alpost, whose source page is gone, the two
+	 * groups 1.77.0 added from the 2026-12-07 bot watch, and the groups 1.79.0 refreshed or added
+	 * on 2026-12-14 (the six that changed, and WOXA and wwwdata.co).
 	 */
 	public function test_capture_dates(): void {
 		$dates = array(
-			'alpost'  => '2026-11-23',
-			'apryco'  => '2026-12-07',
-			'epochal' => '2026-12-07',
+			'alpost'          => '2026-11-23',
+			'epochal'         => '2026-12-07',
+			'anthropic'       => '2026-12-14',
+			'openai'          => '2026-12-14',
+			'openai-outbound' => '2026-12-14',
+			'parallel'        => '2026-12-14',
+			'xpanse'          => '2026-12-14',
+			'apryco'          => '2026-12-14',
+			'woxa'            => '2026-12-14',
+			'wwwdata'         => '2026-12-14',
 		);
 		foreach ( MMSAR_Agent_Log_Verify::verify_ranges() as $group => $data ) {
 			$this->assertSame( isset( $dates[ $group ] ) ? $dates[ $group ] : '2026-11-30', $data['captured'], $group );

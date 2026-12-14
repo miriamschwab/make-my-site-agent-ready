@@ -370,11 +370,25 @@ class MMSAR_Agent_Log_Verify {
 		// resolve back to the same address. The logged address 51.38.13.188 reversed to
 		// srv1-2.larger.io and forward-confirmed on 2026-11-30 (Cloudflare's resolver).
 		'LargerioBot'                         => array( 'larger.io' ),
-		// Added 1.77.0. Apryco — https://apryco.com/bot: each address reverses to
-		// aprycobot-N.apryco.com and back. Re-checked 2026-12-08 on the three listed addresses that
-		// carry a PTR (46.4.88.87, 23.88.37.78, 23.88.34.247), each forward-confirming; the fourth,
-		// 167.233.108.67, has none, which is why Apryco's list is bundled as well, as with RiverBot.
+		// Added 1.77.0. Apryco — https://apryco.com/bot: its address reverses to
+		// aprycobot-N.apryco.com and back. Since 2026-12-14 Apryco publishes one address and says it
+		// connects only from it; that one reverses to aprycobot-1.apryco.com and forward-confirms. The
+		// three it dropped now reverse to generic hosting names. Apryco's list is bundled as well, as
+		// with RiverBot.
 		'AprycoBot'                           => array( 'apryco.com' ),
+		// Added 1.79.0, from the 2026-12-14 bot watch. Each suffix re-checked on 2026-12-14 through
+		// Cloudflare's DNS-over-HTTPS on a current address from the live log (and, for WOXA, on all
+		// six listed hosts): every one reversed under the suffix and forward-confirmed.
+		// WOXA — https://woxa.com/bot: hosts end in .crawl.woxa.com. Its list is bundled as well.
+		'WoxaSearch'                          => array( 'crawl.woxa.com' ),
+		// Sockt — https://sockt.com/bot: one fixed address, reversing to socktbot.sockt.com. The
+		// suffix covers it, so the one-address page needs no range group.
+		'SocktBot'                            => array( 'sockt.com' ),
+		// wwwdata.co — https://wwwdata.co/bot/: crawler1.wwwdata.co. Its list is bundled as well.
+		'wwwdata-bot'                         => array( 'wwwdata.co' ),
+		// Stripe — https://docs.stripe.com/stripebot-crawler: hosts under crawl.stripe.com. The
+		// logged address reversed to crawl.stripe.com itself, which host_matches() accepts.
+		'Stripebot'                           => array( 'crawl.stripe.com' ),
 	);
 
 	/**
@@ -482,6 +496,11 @@ class MMSAR_Agent_Log_Verify {
 		// through to it. Epochal-Search is range-only: its addresses have no reverse DNS.
 		'AprycoBot'             => 'apryco',
 		'Epochal-Search'        => 'epochal',
+		// Added 1.79.0 (Miriam, 2026-12-14: bundle both, as with AprycoBot). Both lists re-read raw
+		// on 2026-12-14; the logged address of each was inside. Each has a suffix above too, so a
+		// miss here falls through to reverse DNS.
+		'WoxaSearch'            => 'woxa',
+		'wwwdata-bot'           => 'wwwdata',
 	);
 
 	/**

@@ -519,7 +519,11 @@ class MMSAR_Agent_Search {
 	 * @return string
 	 */
 	public static function body( $query, array $results ) {
-		$out = '# Search results for: "' . str_replace( '"', '\"', $query ) . "\"\n\n";
+		// The query is the caller's text, so it goes in a code span: shown as typed, never read as
+		// Markdown. specification.website's Search for agents page lists copying the query into the
+		// response, where it could become a heading, link or instruction, as a common mistake.
+		// Cloudflare's sample quotes it instead; a code span keeps that shape and closes the gap.
+		$out = '# Search results for: ' . self::code_span( $query ) . "\n\n";
 		if ( ! $results ) {
 			return $out . "No published page matched. This is a keyword search: try fewer words, or a different word for the same thing.\n";
 		}
@@ -558,6 +562,28 @@ class MMSAR_Agent_Search {
 	 */
 	private static function one_line( $text ) {
 		return trim( (string) preg_replace( '/\s+/u', ' ', (string) $text ) );
+	}
+
+	/**
+	 * Text as a Markdown code span, whatever backticks it contains. Pure.
+	 *
+	 * The fence is one backtick longer than the longest run inside, and a space pads either end
+	 * when the text starts or ends with a backtick, per CommonMark's code span rules.
+	 *
+	 * @param string $text One line of text.
+	 * @return string
+	 */
+	public static function code_span( $text ) {
+		$text    = self::one_line( $text );
+		$longest = 0;
+		if ( preg_match_all( '/`+/', $text, $runs ) ) {
+			foreach ( $runs[0] as $run ) {
+				$longest = max( $longest, strlen( $run ) );
+			}
+		}
+		$fence = str_repeat( '`', $longest + 1 );
+		$pad   = ( '' !== $text && ( '`' === $text[0] || '`' === substr( $text, -1 ) ) ) ? ' ' : '';
+		return $fence . $pad . $text . $pad . $fence;
 	}
 
 	/**
@@ -749,9 +775,12 @@ class MMSAR_Agent_Search {
 		delete_transient( self::TOKEN );
 
 		$probe  = is_wp_error( $search ) ? array( 'error' => $search->get_error_message() ) : array(
-			'status' => (int) wp_remote_retrieve_response_code( $search ),
-			'marker' => '' !== (string) wp_remote_retrieve_header( $search, strtolower( self::MARKER ) ),
-			'cf_ray' => '' !== (string) wp_remote_retrieve_header( $search, 'cf-ray' ),
+			'status'      => (int) wp_remote_retrieve_response_code( $search ),
+			'marker'      => '' !== (string) wp_remote_retrieve_header( $search, strtolower( self::MARKER ) ),
+			'cf_ray'      => '' !== (string) wp_remote_retrieve_header( $search, 'cf-ray' ),
+			// Cloudflare answers 503 with Retry-After until its index is built (its Search for
+			// Agents page, 2026-12-11). Recorded so evaluate() can tell that from any other 503.
+			'retry_after' => '' !== (string) wp_remote_retrieve_header( $search, 'retry-after' ),
 		);
 		$tags   = is_wp_error( $home ) ? null : self::count_endpoint_tags( (string) wp_remote_retrieve_body( $home ) );
 		$result = self::evaluate( $probe, $tags );
@@ -781,10 +810,13 @@ class MMSAR_Agent_Search {
 	 * - `plugin`: the endpoint answered with this plugin's marker, and the page carries at most one
 	 *   set of tags.
 	 * - `cloudflare`: the endpoint answered 200 through Cloudflare without the marker, or the page
-	 *   carries more than one `agent:endpoint` tag (Cloudflare adding its own on top).
+	 *   carries more than one `agent:endpoint` tag (Cloudflare adding its own on top), or Cloudflare
+	 *   answered 503 with Retry-After and no marker, which its documentation says it does until the
+	 *   index is built (reason `edge_indexing`). A 503 without Retry-After stays `unclear`: any
+	 *   origin error passing through Cloudflare looks like that.
 	 * - `unknown`: the loopback failed, or nothing showed who answered. Acts as `plugin`.
 	 *
-	 * @param array    $probe The search probe: status, marker, cf_ray; or error.
+	 * @param array    $probe The search probe: status, marker, cf_ray, retry_after; or error.
 	 * @param int|null $tags  `agent:endpoint` tags on the homepage, or null when it couldn't be read.
 	 * @return array{state: string, reason: string, tags: int|null}
 	 */
@@ -801,6 +833,9 @@ class MMSAR_Agent_Search {
 			} elseif ( ! empty( $probe['cf_ray'] ) && 200 === (int) $probe['status'] ) {
 				$state  = 'cloudflare';
 				$reason = 'edge_answer';
+			} elseif ( ! empty( $probe['cf_ray'] ) && 503 === (int) $probe['status'] && ! empty( $probe['retry_after'] ) ) {
+				$state  = 'cloudflare';
+				$reason = 'edge_indexing';
 			} else {
 				$reason = empty( $probe['cf_ray'] ) ? 'no_edge' : 'unclear';
 			}
@@ -883,6 +918,8 @@ class MMSAR_Agent_Search {
 				return __( 'The last check reached the plugin\'s own endpoint, so the plugin answers and prints the agent:* tags.', 'make-my-site-agent-ready' );
 			case 'edge_answer':
 				return __( 'The last check was answered by Cloudflare at the edge, so Cloudflare answers. The plugin prints no agent:* tags in pages; your Markdown files still carry the search pointer.', 'make-my-site-agent-ready' );
+			case 'edge_indexing':
+				return __( 'The last check was answered by Cloudflare at the edge with "try again later", which Cloudflare sends while it is still building its search index. Cloudflare answers, so the plugin prints no agent:* tags in pages; your Markdown files still carry the search pointer. Searches start working once Cloudflare has indexed the site.', 'make-my-site-agent-ready' );
 			case 'duplicate_tags':
 				return __( 'The last check found two sets of agent:* tags on the homepage, which means Cloudflare is adding its own. The plugin now leaves them to Cloudflare.', 'make-my-site-agent-ready' );
 			case 'no_edge':

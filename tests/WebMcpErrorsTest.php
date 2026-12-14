@@ -105,6 +105,15 @@ final class WebMcpErrorsTest extends TestCase {
 			);
 		};
 		return array(
+			// The agent's AbortSignal reaches fetch, and a cancelled call says so rather than
+			// reading as an unreachable site the agent should retry.
+			'cancelled by the agent'             => array(
+				array( 'abort' => true ),
+				'The call was cancelled before the site answered.',
+				null,
+				false,
+				'cancelled',
+			),
 			'rate limit (-32000, HTTP 429)'      => array(
 				array(
 					'status' => 429,

@@ -2,6 +2,16 @@
 
 All notable changes to Make My Site Agent-Ready.
 
+## 1.79.0 — 2026-12-14
+
+- New: six more bots are recognised in the Agent Log, each with a category. Verified by reverse DNS: WoxaSearch (search engine) and wwwdata-bot (SEO tool), each also by the address list its operator publishes, plus SocktBot (SEO tool) and Stripebot (other: Stripe's checks of its users' websites). Recognised only, since their operators publish no way to check them: WyszukiwarkaBot and INETDEX-BOT (search engines). Their full addresses are now kept, like every recognised crawler's. Press Re-check on the Agent Log to give their earlier visits a verdict.
+- Changed: the published IP lists the Agent Log checks crawlers against are refreshed (2026-12-14). OpenAI withdrew 48 addresses from ChatGPT-User's list and its connector list, and added 4 to the connector list. Apryco now publishes one address and withdrew the other three. Anthropic added 32 addresses for its crawlers, Parallel added 40 for ShapBot, and Palo Alto Networks added a 28-address list for its web crawler. No request already in this site's log changes verdict.
+- New: Markdown pages, llms.txt and llms-full.txt carry an `X-Markdown-Tokens` header, a rough count (characters divided by four) that lets an agent see a document's size before downloading it. A page served as Markdown by content negotiation also names its `.md` address in a `Content-Location` header. Developers with a real tokenizer can supply their own count through the `mmsar_markdown_tokens` filter.
+- Changed: llms.txt follows version 2.1 of the llms.txt format. "When to use this" and "How to call it" are now subheadings at the top of the file instead of a section of their own, and every entry under "For agents" starts with a link. The MCP server's entry now links to its server card. Developers filtering `mmsar_when_to_use_lines` should note the heading is now `### When to use this`.
+- Changed: Search for Agents shows the searcher's query as code in the results heading, so a query can't turn into a heading, a link or instructions. specification.website lists copying the query into the response as a common mistake.
+- Changed: when an AI agent in the browser cancels a WebMCP tool call, the request to the site is cancelled too, and the agent is told the call was cancelled rather than that the site couldn't be reached.
+- Changed: if your site is on Cloudflare and you have just switched on Cloudflare's own Search for Agents, the plugin now steps aside while Cloudflare is still building its index (Cloudflare answers "try again later" until then), instead of printing its own agent:* tags alongside.
+
 ## 1.78.0 — 2026-12-13
 
 - Fixed: endpoint URLs without a scheme. A path starting with `/` is resolved with `home_url()`; a bare domain still gets `https://`; anything else (no dot in the host part) is stored as typed and not published (`not_published: invalid_url` in `list-endpoints`). Previously `/relative-path` was stored as `https://relative-path` and published, and `normalize()` let `esc_url_raw()` prepend `http://` before its http(s)-only check, so any dotless value published as `http://<value>`. `normalize()` now requires an `http(s)://` scheme before escaping.

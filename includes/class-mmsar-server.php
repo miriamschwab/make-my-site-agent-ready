@@ -143,6 +143,7 @@ class MMSAR_Server {
 		MMSAR_Agent_Log::record( 'Markdown (.md URL)', MMSAR_Agent_Log::request_path( get_permalink( $post_id ) ), true );
 		header( 'Link: <' . esc_url( get_permalink( $post_id ) ) . '>; rel="canonical"' );
 		MMSAR_LLMs_Txt::send_link_header();
+		MMSAR_Markdown_Tokens::send_header( $markdown );
 		status_header( 200 );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentional: serving raw markdown as text/markdown, not HTML.
@@ -454,12 +455,36 @@ class MMSAR_Server {
 		header( 'Content-Type: text/markdown; charset=UTF-8' );
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'Link: <' . esc_url( get_permalink( $post->ID ) ) . '>; rel="canonical"' );
-		MMSAR_LLMs_Txt::send_link_header();
+		// Content-Location names the `.md` address this body is also served at (RFC 9110 §8.7),
+		// so a client that negotiated can cite or refetch the Markdown directly. Only when the
+		// `.md` addresses are on: pointing at one that 404s would be worse than saying nothing.
+		$content_location = self::content_location();
+		if ( '' !== $content_location ) {
+			header( 'Content-Location: ' . $content_location );
+		}
+		MMSAR_Markdown_Tokens::send_header( $markdown );
 		status_header( 200 );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentional: serving raw markdown as text/markdown, not HTML.
 		echo $markdown;
 		exit;
+	}
+
+	/**
+	 * The `.md` address of the page being served by negotiation, for its Content-Location header.
+	 *
+	 * The same URL the page's `rel="alternate"` link and Link header advertise
+	 * (mmsar_get_markdown_url()), so the three never disagree. Empty when the `.md` addresses are
+	 * switched off, because then there is no other location for this body.
+	 *
+	 * @return string Absolute URL, or ''.
+	 */
+	private static function content_location() {
+		if ( ! mmsar_feature_enabled( 'markdown' ) ) {
+			return '';
+		}
+		$url = mmsar_get_markdown_url();
+		return $url ? esc_url_raw( $url ) : '';
 	}
 
 	/**

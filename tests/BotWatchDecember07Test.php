@@ -5,7 +5,7 @@
  *
  * User-agents are the exact values in miriamschwab.me's log or the operators' documentation.
  * Addresses are from the two lists as re-read on 2026-12-08; Apryco's hosts are what its listed
- * addresses resolved to that day.
+ * addresses resolved to that day. Apryco's list shrank to one address in 1.79.0.
  *
  * @package Make_My_Site_Agent_Ready
  */
@@ -93,7 +93,8 @@ final class BotWatchDecember07Test extends TestCase {
 	 */
 	public function test_methods(): void {
 		$ranges = MMSAR_Agent_Log_Verify::verify_ranges();
-		$this->assertSame( array( '46.4.88.87/32', '23.88.37.78/32', '23.88.34.247/32', '167.233.108.67/32' ), $ranges['apryco']['v4'] );
+		// 1.79.0: Apryco now publishes one address; the other three were withdrawn on 2026-12-14.
+		$this->assertSame( array( '46.4.88.87/32' ), $ranges['apryco']['v4'] );
 		$this->assertSame( array( '129.153.73.166/32', '144.24.14.84/32', '161.153.35.148/32', '129.153.206.251/32' ), $ranges['epochal']['v4'] );
 		$this->assertSame( 'apryco', MMSAR_Agent_Log_Verify::VERIFY_RANGES['AprycoBot'] );
 		$this->assertSame( 'epochal', MMSAR_Agent_Log_Verify::VERIFY_RANGES['Epochal-Search'] );
@@ -123,7 +124,8 @@ final class BotWatchDecember07Test extends TestCase {
 	public static function verdicts(): array {
 		return array(
 			'AprycoBot, listed with PTR'        => array( 'AprycoBot', '46.4.88.87', 'aprycobot-1.apryco.com', array( '46.4.88.87' ), 'verified' ),
-			'AprycoBot, listed without PTR'     => array( 'AprycoBot', '167.233.108.67', '', array(), 'verified' ),
+			// Withdrawn in 1.79.0: off Apryco's list and its PTR no longer under apryco.com.
+			'AprycoBot, withdrawn, no PTR'      => array( 'AprycoBot', '167.233.108.67', '', array(), 'failed' ),
 			'AprycoBot, new address by host'    => array( 'AprycoBot', '203.0.113.40', 'aprycobot-9.apryco.com', array( '203.0.113.40' ), 'verified' ),
 			'AprycoBot, lookalike host'         => array( 'AprycoBot', '203.0.113.40', 'aprycobot-9.apryco.com.example.net', array( '203.0.113.40' ), 'failed' ),
 			'AprycoBot, off list, no PTR'       => array( 'AprycoBot', self::ELSEWHERE, '', array(), 'failed' ),

@@ -114,6 +114,7 @@ class MMSAR_Endpoints {
 		mmsar_send_cache_headers();
 		header( 'Content-Type: text/plain; charset=UTF-8' );
 		MMSAR_Agent_Log::record( 'llms-full.txt' );
+		MMSAR_Markdown_Tokens::send_header( $content );
 		status_header( 200 );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentional: serving raw text/plain, not HTML.

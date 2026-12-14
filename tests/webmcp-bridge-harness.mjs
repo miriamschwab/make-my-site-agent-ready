@@ -56,6 +56,11 @@ function reply(status, body) {
   return { ok: status >= 200 && status < 300, status, json: async () => JSON.parse(text) };
 }
 
+// The agent's AbortSignal, handed to execute(). An `abort` scenario cancels the call mid-fetch, and
+// only once the bridge has passed this very signal to fetch: if it did not, the call fails as a
+// network error instead and the test sees the wrong kind.
+const controller = new AbortController();
+
 const context = {
   document: {
     modelContext,
@@ -63,12 +68,19 @@ const context = {
   },
   navigator: {},
   location: { origin: 'https://example.test', pathname: '/' },
-  fetch: async (url) => {
+  fetch: async (url, init) => {
     if (url === '/card') {
       if (scenario.card === 'unreachable') throw new TypeError('Failed to fetch');
       return scenario.card === 'missing' ? reply(404, '<html>Not found</html>') : reply(200, card);
     }
     if (scenario.endpoint.reject) throw new TypeError('Failed to fetch');
+    if (scenario.endpoint.abort) {
+      if (!init || init.signal !== controller.signal) throw new TypeError('Failed to fetch');
+      controller.abort();
+      const error = new Error('The operation was aborted.');
+      error.name = 'AbortError';
+      throw error;
+    }
     return reply(scenario.endpoint.status, scenario.endpoint.body);
   },
   JSON, Object, Promise, TypeError
@@ -92,6 +104,6 @@ for (let i = 0; i < 20 && !tools.length; i++) await new Promise((r) => setImmedi
 if (!tools.length) {
   process.stdout.write(JSON.stringify({ harness: 'no tool registered' }));
 } else {
-  const result = await tools[0].execute({ topic: 'x' });
+  const result = await tools[0].execute({ topic: 'x' }, { signal: controller.signal });
   process.stdout.write(JSON.stringify({ result }));
 }

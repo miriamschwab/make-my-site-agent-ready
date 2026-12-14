@@ -34,24 +34,28 @@ return array(
 	// kept — 216.73.216.0/22 and four 34.162.x /32s — so nothing flipped to failed. Re-run that
 	// check before shipping any future withdrawal here: this is the group where a stale list turns
 	// real desktop-chat and claude.ai fetches into accusations of forgery.
+	// 2026-12-14: one /27 added (32 addresses, creationTime 2026-12-08), nothing withdrawn. It sits
+	// inside the outbound /20 below, so Claude-User from it already verified; ClaudeBot,
+	// Claude-SearchBot and Anthropic-AI from it no longer read failed. No logged row was inside it.
 	// Source: https://claude.com/crawling/bots.json.
 	'anthropic'          => array(
-		'captured' => '2026-11-30',
+		'captured' => '2026-12-14',
 		'v4'       => array(
-			'34.152.124.140/32',
-			'34.153.21.190/32',
-			'34.162.27.34/32',
-			'34.162.86.102/32',
-			'34.162.90.102/32',
-			'34.162.111.78/32',
-			'34.162.153.71/32',
-			'34.162.191.81/32',
+			'216.73.216.0/22',
 			'34.162.230.222/32',
 			'34.162.244.71/32',
-			'34.186.252.4/32',
+			'34.162.191.81/32',
+			'34.162.86.102/32',
 			'136.79.143.251/32',
 			'136.83.20.215/32',
-			'216.73.216.0/22',
+			'34.162.111.78/32',
+			'34.162.90.102/32',
+			'34.162.27.34/32',
+			'34.152.124.140/32',
+			'34.153.21.190/32',
+			'34.186.252.4/32',
+			'34.162.153.71/32',
+			'153.61.208.192/27',
 		),
 		'v6'       => array(),
 	),
@@ -85,9 +89,13 @@ return array(
 	//
 	// 2026-11-30: chatgpt-user.json (creationTime 2026-11-25) added 115 prefixes, 2,080 addresses;
 	// nothing withdrawn. None of the 323 live ChatGPT-User rows sat inside the additions.
+	// 2026-12-14: three /28s withdrawn (48 addresses). chatgpt-user.json (creationTime 2026-12-11)
+	// dropped them and adds nothing; gptbot.json and searchbot.json are unchanged. Checked first on
+	// the 2026-12-14 watch: none of the verified OAI-SearchBot (662), ChatGPT-User (262) or GPTBot
+	// (136) rows on the live log is inside them, so no logged request changes verdict.
 	// Source: https://openai.com/gptbot.json, https://openai.com/searchbot.json, https://openai.com/chatgpt-user.json.
 	'openai'             => array(
-		'captured' => '2026-11-30',
+		'captured' => '2026-12-14',
 		'v4'       => array(
 			'4.151.71.176/28',
 			'4.151.119.48/28',
@@ -104,7 +112,6 @@ return array(
 			'4.201.52.48/28',
 			'4.201.58.144/28',
 			'4.201.67.32/28',
-			'4.201.67.144/28',
 			'4.201.102.32/28',
 			'4.201.102.48/28',
 			'4.201.102.96/28',
@@ -221,7 +228,6 @@ return array(
 			'20.192.5.176/28',
 			'20.194.1.0/28',
 			'20.195.206.224/28',
-			'20.195.206.240/28',
 			'20.196.92.176/28',
 			'20.196.213.160/28',
 			'20.197.251.144/28',
@@ -436,7 +442,6 @@ return array(
 			'135.119.98.112/28',
 			'135.220.73.208/28',
 			'135.220.73.240/28',
-			'135.222.99.32/28',
 			'135.233.181.16/28',
 			'135.234.64.0/24',
 			'135.237.131.208/28',
@@ -1241,20 +1246,62 @@ return array(
 		'v6'       => array(),
 	),
 	// ShapBot.
+	// 2026-12-14: 40 single addresses added (creationTime 2026-12-12; 50 in all, all Google Cloud),
+	// nothing withdrawn. No logged ShapBot row came from the new ones.
 	// Source: https://docs.parallel.ai/resources/shapbot.json.
 	'parallel'           => array(
-		'captured' => '2026-11-30',
+		'captured' => '2026-12-14',
 		'v4'       => array(
+			'23.236.63.24/32',
 			'23.251.146.115/32',
+			'34.9.64.13/32',
+			'34.9.157.158/32',
 			'34.9.172.22/32',
+			'34.31.166.95/32',
 			'34.31.203.120/32',
+			'34.31.213.98/32',
 			'34.44.142.114/32',
 			'34.44.196.215/32',
 			'34.45.55.180/32',
 			'34.46.138.166/32',
+			'34.55.11.28/32',
+			'34.58.202.153/32',
+			'34.59.45.16/32',
+			'34.60.84.221/32',
 			'34.68.39.29/32',
+			'34.68.170.29/32',
 			'34.70.129.79/32',
+			'34.70.135.35/32',
+			'34.70.142.54/32',
+			'34.71.27.123/32',
+			'34.121.112.27/32',
+			'34.122.105.41/32',
+			'34.122.141.46/32',
 			'34.122.173.216/32',
+			'34.132.76.22/32',
+			'34.134.245.160/32',
+			'34.173.227.247/32',
+			'35.188.65.85/32',
+			'35.192.3.87/32',
+			'35.192.146.144/32',
+			'35.193.135.203/32',
+			'35.225.91.85/32',
+			'35.226.111.121/32',
+			'35.232.95.4/32',
+			'35.232.242.36/32',
+			'35.238.151.247/32',
+			'35.238.154.90/32',
+			'35.238.228.138/32',
+			'104.197.127.60/32',
+			'104.197.149.164/32',
+			'136.111.115.71/32',
+			'136.111.184.193/32',
+			'136.111.220.120/32',
+			'136.115.151.131/32',
+			'136.116.174.144/32',
+			'136.116.183.30/32',
+			'136.116.187.255/32',
+			'136.119.87.31/32',
 		),
 		'v6'       => array(),
 	),
@@ -1322,7 +1369,7 @@ return array(
 	// bot), so no verdict could be reached on them. The IPv6 entries are the page's /64s, written
 	// compressed.
 	'xpanse'             => array(
-		'captured' => '2026-11-30',
+		'captured' => '2026-12-14',
 		'v4'       => array(
 			'35.203.210.0/23',
 			'144.86.173.0/24',
@@ -1333,6 +1380,36 @@ return array(
 			'198.235.24.0/24',
 			'205.210.31.0/24',
 			'216.25.88.0/21',
+			// The page's separate "Web Crawler IP address ranges" section (added there on 2026-12-12):
+			// 28 single addresses, all in Google Cloud. A crawler list beside the scanning ranges above.
+			'34.9.68.172/32',
+			'34.10.239.243/32',
+			'34.27.211.173/32',
+			'34.27.225.155/32',
+			'34.30.190.3/32',
+			'34.41.11.186/32',
+			'34.59.252.78/32',
+			'34.61.250.66/32',
+			'34.68.144.43/32',
+			'34.70.92.31/32',
+			'34.72.176.129/32',
+			'34.122.147.229/32',
+			'34.123.2.157/32',
+			'34.123.170.104/32',
+			'34.134.147.26/32',
+			'34.135.21.42/32',
+			'34.170.62.41/32',
+			'34.172.231.216/32',
+			'35.188.181.143/32',
+			'35.225.160.130/32',
+			'35.226.154.235/32',
+			'35.253.67.164/32',
+			'104.197.69.115/32',
+			'136.64.85.154/32',
+			'136.65.232.232/32',
+			'136.71.30.226/32',
+			'136.112.50.228/32',
+			'136.116.116.163/32',
 		),
 		'v6'       => array(
 			'2604:a940:300:5b6::/64',
@@ -2854,12 +2931,16 @@ return array(
 	// 2026-11-30: creationTime 2026-11-25. 119 prefixes (2,084 addresses) added and 24 single
 	// addresses withdrawn; 399 source prefixes. No live ChatGPT-User row sat on a withdrawn address,
 	// so nothing verified from one flips to failed.
+	// 2026-12-14: the same three /28s withdrawn (48 addresses) and four single addresses added
+	// (creationTime 2026-12-10), written merged and sorted as before. None of the 804 failed rows on
+	// the live log is inside the four additions.
 	// Source: https://openai.com/chatgpt-connectors.json.
 	'openai-outbound'    => array(
-		'captured' => '2026-11-30',
+		'captured' => '2026-12-14',
 		'v4'       => array(
 			'3.12.200.18/32',
 			'3.140.2.201/32',
+			'3.227.175.240/32',
 			'4.7.10.112/30',
 			'4.7.11.196/30',
 			'4.14.111.0/28',
@@ -2879,7 +2960,6 @@ return array(
 			'4.201.52.48/28',
 			'4.201.58.144/28',
 			'4.201.67.32/28',
-			'4.201.67.144/28',
 			'4.201.102.32/27',
 			'4.201.102.96/28',
 			'4.201.232.64/28',
@@ -2976,7 +3056,7 @@ return array(
 			'20.189.206.112/28',
 			'20.192.5.176/28',
 			'20.194.1.0/28',
-			'20.195.206.224/27',
+			'20.195.206.224/28',
 			'20.196.92.176/28',
 			'20.196.213.160/28',
 			'20.197.251.144/28',
@@ -3089,8 +3169,10 @@ return array(
 			'52.255.109.96/28',
 			'52.255.109.144/28',
 			'52.255.111.0/28',
+			'54.146.117.34/32',
 			'54.180.197.31/32',
 			'54.186.130.118/32',
+			'54.204.77.0/32',
 			'54.227.131.66/32',
 			'56.155.71.179/32',
 			'57.133.92.112/31',
@@ -3137,6 +3219,7 @@ return array(
 			'85.211.128.32/28',
 			'98.87.72.221/32',
 			'100.31.168.162/32',
+			'100.60.156.189/32',
 			'104.44.128.240/28',
 			'104.192.219.204/30',
 			'104.208.184.192/28',
@@ -3161,7 +3244,6 @@ return array(
 			'135.119.98.112/28',
 			'135.220.73.208/28',
 			'135.220.208.92/32',
-			'135.222.99.32/28',
 			'135.233.181.16/28',
 			'135.234.27.89/32',
 			'135.237.133.48/28',
@@ -3234,18 +3316,17 @@ return array(
 		),
 		'v6'       => array(),
 	),
-	// Apryco — AprycoBot (1.77.0). Four single addresses, re-read raw on 2026-12-08 (creationTime
-	// 2026-11-30), unchanged from the 2026-12-07 bot watch. Apryco also documents forward-confirmed
-	// reverse DNS under apryco.com, which is in VERIFY_HOSTS; one of the four (167.233.108.67) has no
-	// PTR, so the list is what covers it.
+	// Apryco — AprycoBot (1.77.0). One single address since 2026-12-14: ips.json (creationTime
+	// 2026-12-09) dropped three of the four captured on 2026-12-07, and Apryco's bot page now says it
+	// connects only from the one kept. The three dropped ones reverse to generic hosting names now,
+	// so the apryco.com suffix in VERIFY_HOSTS doesn't cover them either. All 5 AprycoBot rows on the
+	// live log (verified, 2026-12-01 and 04) come from the kept address. Apryco also signs with Web
+	// Bot Auth (https://apryco.com is on the signer list).
 	// Source: https://apryco.com/bot/ips.json.
 	'apryco'             => array(
-		'captured' => '2026-12-07',
+		'captured' => '2026-12-14',
 		'v4'       => array(
 			'46.4.88.87/32',
-			'23.88.37.78/32',
-			'23.88.34.247/32',
-			'167.233.108.67/32',
 		),
 		'v6'       => array(),
 	),
@@ -3261,6 +3342,42 @@ return array(
 			'144.24.14.84/32',
 			'161.153.35.148/32',
 			'129.153.206.251/32',
+		),
+		'v6'       => array(),
+	),
+	// WOXA — WoxaSearch (1.79.0). Not quite Google's format: a `prefixes` array of ipv4Prefix /
+	// ipv6Prefix entries plus a `verification.hosts` list naming each host. Read raw on 2026-12-14
+	// (creationTime 2026-12-09): six single IPv4 addresses and six IPv6 /64s, one host each. Every listed
+	// IPv4 address reverses under crawl.woxa.com and forward-confirms, and the suffix is in
+	// VERIFY_HOSTS too. The one logged address was inside.
+	// Source: https://woxa.com/bot-ips.json.
+	'woxa'               => array(
+		'captured' => '2026-12-14',
+		'v4'       => array(
+			'5.9.99.108/32',
+			'5.9.88.208/32',
+			'65.108.201.179/32',
+			'157.180.12.141/32',
+			'142.132.144.56/32',
+			'5.223.39.136/32',
+		),
+		'v6'       => array(
+			'2a01:4f8:162:3169::/64',
+			'2a01:4f8:162:130d::/64',
+			'2a01:4f9:1a:9d82::/64',
+			'2a01:4f9:3100:3556::/64',
+			'2a01:4f8:261:1605::/64',
+			'2a01:4ff:2f0:105e::/64',
+		),
+	),
+	// wwwdata.co — wwwdata-bot (1.79.0). Google's format. Read raw on 2026-12-14 (creationTime
+	// 2026-12-06): one single address, which reverses to crawler1.wwwdata.co and forward-confirms; the
+	// suffix wwwdata.co is in VERIFY_HOSTS too. The one logged address was inside.
+	// Source: https://wwwdata.co/wwwdata-bot-ip-ranges.json.
+	'wwwdata'            => array(
+		'captured' => '2026-12-14',
+		'v4'       => array(
+			'51.159.13.200/32',
 		),
 		'v6'       => array(),
 	),

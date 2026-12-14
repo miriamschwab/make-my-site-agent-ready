@@ -105,6 +105,7 @@ class MMSAR_LLMs_Txt {
 			mmsar_send_cache_headers();
 			header( 'Content-Type: text/plain; charset=UTF-8' );
 			MMSAR_Agent_Log::record( 'llms.txt (' . $section . ')' );
+			MMSAR_Markdown_Tokens::send_header( $content );
 			status_header( 200 );
 			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentional: serving raw text/plain llms.txt, not HTML.
 			echo $content;
@@ -137,6 +138,7 @@ class MMSAR_LLMs_Txt {
 		mmsar_send_cache_headers();
 		header( 'Content-Type: text/plain; charset=UTF-8' );
 		MMSAR_Agent_Log::record( 'llms.txt' );
+		MMSAR_Markdown_Tokens::send_header( $content );
 		status_header( 200 );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentional: serving raw text/plain llms.txt, not HTML.
@@ -633,12 +635,19 @@ class MMSAR_LLMs_Txt {
 		if ( mmsar_feature_enabled( 'mcp_server' ) ) {
 			$how[] = 'Connect to the MCP server at `' . MMSAR_MCP::endpoint_url() . '` and call `search_content`. That is the cheapest route for a specific question.';
 		}
-		$how[] = 'Otherwise, read the index below, then fetch any page as Markdown by adding `.md` to its URL.';
+		$how[] = mmsar_feature_enabled( 'markdown' )
+			? 'Otherwise, read the index below, then fetch any page as Markdown by adding `.md` to its URL.'
+			: 'Otherwise, read the index below and fetch the pages it lists.';
 		if ( mmsar_feature_enabled( 'llms_full_txt' ) ) {
 			$how[] = 'To take everything in one request, fetch [llms-full.txt](' . home_url( '/llms-full.txt' ) . ').';
 		}
 
-		$lines = array( '', '## When to use this', '', $body, '', '### How to call it', '' );
+		// `###`, not `##`: this block sits in the top section, before the first link section.
+		// llms.txt v2.1 (November 2026) allows `###` subheadings, paragraphs and lists there, and
+		// reserves `##` for link sections, which hold one optional summary paragraph and a list
+		// whose items each start with a link. As a `##` section this broke both rules: two
+		// paragraphs and a `###` subheading inside a link section.
+		$lines = array( '', '### When to use this', '', $body, '', '### How to call it', '' );
 		foreach ( $how as $step ) {
 			$lines[] = '- ' . $step;
 		}
@@ -684,9 +693,9 @@ class MMSAR_LLMs_Txt {
 	private static function agent_endpoint_lines() {
 		$entries = array();
 
-		if ( mmsar_feature_enabled( 'markdown' ) ) {
-			$entries[] = '- Any page as Markdown: add `.md` to its URL — no separate fetch of the HTML needed.';
-		}
+		// Every item here starts with a link: llms.txt v2.1 requires one per item in a `##` section.
+		// "Add .md to any URL" is guidance rather than a resource, so it lives in the top section's
+		// "How to call it" list instead (when_to_use_lines()).
 		if ( mmsar_feature_enabled( 'llms_full_txt' ) ) {
 			$entries[] = '- [llms-full.txt](' . home_url( '/llms-full.txt' ) . '): every page below, in full, in one document.';
 		}
@@ -697,7 +706,7 @@ class MMSAR_LLMs_Txt {
 			$entries[] = '- [openapi.json](' . MMSAR_OpenAPI::url() . '): OpenAPI description of this site\'s API — how to search and filter its content over HTTP.';
 		}
 		if ( mmsar_feature_enabled( 'mcp_server' ) ) {
-			$entries[] = '- MCP server (read-only, no auth): `' . MMSAR_MCP::endpoint_url() . '` — connect directly if your client speaks MCP. Described at [/.well-known/mcp.json](' . home_url( '/.well-known/mcp.json' ) . ').';
+			$entries[] = '- [MCP server card](' . home_url( '/.well-known/mcp.json' ) . '): describes the read-only MCP server at `' . MMSAR_MCP::endpoint_url() . '` (no auth) — connect directly if your client speaks MCP.';
 		}
 		if ( MMSAR_WebMCP::manifest_enabled() ) {
 			$entries[] = '- [webmcp.json](' . home_url( '/.well-known/webmcp.json' ) . '): the same tools, as pages on this site register them for an agent in the browser through WebMCP.';

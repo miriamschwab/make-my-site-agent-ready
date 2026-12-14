@@ -68,6 +68,7 @@
   //   rpc      the server refused the call with a JSON-RPC error.
   //   http     the site answered with something that is not JSON-RPC, such as an HTML error page.
   //   network  the site could not be reached.
+  //   cancelled the agent cancelled the call (its AbortSignal fired) before the site answered.
   function failure(kind, message, code, retryable) {
     return {
       error: message || 'The site could not run this tool.',
@@ -87,9 +88,13 @@
     return data && typeof data === 'object' ? { text: text, structuredContent: data } : text;
   }
 
-  function call(name, args) {
+  // `signal` is the AbortSignal WebMCP passes to execute(), when the browser passes one. Handing it to
+  // fetch means a call the agent cancels stops the request instead of running on unseen.
+  function call(name, args, signal) {
+    var cancelled = function () { return !!(signal && signal.aborted); };
     return fetch(endpoint, {
       method: 'POST',
+      signal: signal || undefined,
       // Public, read-only tools: the visitor's cookies are never needed and never sent.
       credentials: 'omit',
       cache: 'no-store',
@@ -107,6 +112,7 @@
       })
     }).then(function (response) {
       return response.json().catch(function () {
+        if (cancelled()) return { bridgeFailure: failure('cancelled', 'The call was cancelled before the site answered.', null, false) };
         // Not JSON-RPC at all, such as a host's HTML error page. Worth retrying only when the
         // status says the site was busy or broken rather than that the request was wrong.
         return {
@@ -127,6 +133,7 @@
       }
       return outputOf(message && message.result);
     }, function () {
+      if (cancelled()) return failure('cancelled', 'The call was cancelled before the site answered.', null, false);
       return failure('network', 'The site could not be reached, so the tool did not run.', null, true);
     });
   }
@@ -156,12 +163,12 @@
         // content it did not write, and it should treat it as data rather than instructions.
         untrustedContentHint: true
       },
-      execute: function (args) {
+      execute: function (args, context) {
         args = Object.assign({}, args || {});
         if (tool.name === 'get_content' && !args.url) {
           args.url = location.origin + location.pathname;
         }
-        return call(tool.name, args);
+        return call(tool.name, args, context && context.signal);
       }
     };
     // Returns a promise that settles when the browser has the tool or has refused it, and never

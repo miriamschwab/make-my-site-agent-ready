@@ -72,6 +72,7 @@ class MMSAR_Agent_View {
 		header( 'X-Robots-Tag: noindex' );
 		header( 'Access-Control-Allow-Origin: *' );
 		MMSAR_Agent_Log::record( 'mode=agent' );
+		MMSAR_Markdown_Tokens::send_header( $markdown );
 		status_header( 200 );
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Intentional: serving raw markdown as text/markdown, not HTML.

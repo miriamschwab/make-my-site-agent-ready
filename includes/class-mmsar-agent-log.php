@@ -643,6 +643,19 @@ class MMSAR_Agent_Log {
 		// seen once in late November is covered too; the stored name is the bare token.
 		'RobomiriBot',
 		'TrustedByPeople',
+		// Added 1.79.0 from the 2026-12-14 bot watch (Miriam, 2026-12-14). Verified by reverse DNS:
+		// WOXA's privacy search engine (also by its bundled list), Sockt's and wwwdata.co's
+		// technology profilers (wwwdata.co's also by its bundled list), and Stripe's crawler, which
+		// checks its users' websites. `wwwdata-bot` covers both the documented `wwwdata-bot/1.0` and
+		// the `wwwwdata/1.0 (wwwdata-bot; …)` form actually seen.
+		'WoxaSearch',
+		'SocktBot',
+		'wwwdata-bot',
+		'Stripebot',
+		// Recognise only: the Polish search engine at szukaj.dianet.pro, and INETDEX's web index.
+		// Matching is case-insensitive, so `inetdex-bot` (documented) covers the `INETDEX-BOT` seen.
+		'WyszukiwarkaBot',
+		'inetdex-bot',
 	);
 
 	/**
@@ -947,6 +960,16 @@ class MMSAR_Agent_Log {
 		'RobomiriBot'                         => self::CRAWLER_SEARCH,
 		// A review directory reading organisation markup.
 		'TrustedByPeople'                     => self::CRAWLER_OTHER,
+		// WOXA gives no AI answers, and its docs say crawled pages don't train models.
+		'WoxaSearch'                          => self::CRAWLER_SEARCH,
+		// Technology profilers, like PoweredByBot and TechLeadsBot.
+		'SocktBot'                            => self::CRAWLER_SEO,
+		'wwwdata-bot'                         => self::CRAWLER_SEO,
+		// Stripe's payments and compliance checks of its own users' websites.
+		'Stripebot'                           => self::CRAWLER_OTHER,
+		'WyszukiwarkaBot'                     => self::CRAWLER_SEARCH,
+		// Also runs a DomainRank service from the same index; the crawl is search (Miriam, 2026-12-14).
+		'inetdex-bot'                         => self::CRAWLER_SEARCH,
 	);
 
 	/**
@@ -1033,6 +1056,13 @@ class MMSAR_Agent_Log {
 		// otherwise be stored under this name. The domain sits inside the first 80 characters of
 		// the only form seen.
 		'AgentReady'        => 'agentready.website',
+		// Added 1.79.0. Precautionary: `wwwdata-bot` is a plain domain-like word. wwwdata.co sits
+		// inside the first 80 characters of both the documented and the seen form.
+		'wwwdata-bot'       => 'wwwdata.co',
+		// Added 1.79.0. Required: "Wyszukiwarka" is Polish for "search engine", so another Polish
+		// crawler could easily carry the same name. The domain is in the only form seen, well inside
+		// the first 80 characters.
+		'WyszukiwarkaBot'   => 'dianet.pro',
 	);
 
 	/**

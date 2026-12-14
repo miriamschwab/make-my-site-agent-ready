@@ -25,6 +25,7 @@ require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-text-converter.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-converter.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-meta-watch.php';
+require_once dirname( __DIR__ ) . '/includes/class-mmsar-markdown-tokens.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-llms-txt.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-noindex.php';
 require_once dirname( __DIR__ ) . '/includes/class-mmsar-indexnow.php';
