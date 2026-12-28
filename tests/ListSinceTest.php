@@ -139,6 +139,32 @@ final class ListSinceTest extends TestCase {
 		$this->assertSame( '', MMSAR_Agent_Log_Verify::list_since( 'Mozilla/5.0' ) );
 	}
 
+	/**
+	 * Epochal-Search (1.80.0): its two visits from before the list are withheld, a later miss is not.
+	 */
+	public function test_epochal_rows_before_its_list_are_withheld(): void {
+		$raw = '(compatible; Epochal-Search/1.0; +https://crawler.epochal.com) (X11; Linux x86_6';
+		$this->assertSame( '2026-11-26 00:00:00', MMSAR_Agent_Log_Verify::list_since( 'Epochal-Search' ) );
+		$this->assertSame( '2026-11-26 00:00:00', MMSAR_Agent_Log_Verify::list_since( $raw ) );
+		$this->db->add( '2026-11-18 23:57:53', $raw, '198.51.100.7', 'failed' );
+		$this->db->add( '2026-11-22 00:07:12', $raw, '198.51.100.8', 'failed' );
+		$this->db->add( '2026-11-25 23:59:59', $raw, '144.24.14.84', 'verified' );
+		$this->db->add( '2026-11-26 00:00:00', $raw, '198.51.100.7', 'failed' );
+		$this->db->add( '2026-12-28 00:00:00', 'Epochal-Search', '198.51.100.7', 'failed' );
+
+		$this->assertSame( 2, MMSAR_Agent_Log::withhold_before_lists() );
+		$this->assertSame(
+			array(
+				'2026-11-18 23:57:53' => 'unverifiable',
+				'2026-11-22 00:07:12' => 'unverifiable',
+				'2026-11-25 23:59:59' => 'verified',
+				'2026-11-26 00:00:00' => 'failed',
+				'2026-12-28 00:00:00' => 'failed',
+			),
+			$this->db->verdicts()
+		);
+	}
+
 	public function test_a_dated_rdns_agent_keeps_its_failed(): void {
 		add_filter(
 			'mmsar_agent_log_verify_ranges',

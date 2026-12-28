@@ -681,6 +681,11 @@ function mmsar_register_abilities() {
 						'default'     => '',
 						'description' => 'Restrict the returned entries to one verification verdict. Empty string means no filter; use "pending" for entries not yet checked. Applies to entries only — the aggregates always cover the whole log. Asking for "failed" is the direct way to list the requests that forged a crawler identity.',
 					),
+					'path'             => array(
+						'type'        => 'string',
+						'default'     => '',
+						'description' => 'One page: its path ("/about/") or its full address on this site. Adds a "page" block with the last 30 days of recorded visits to it, and restricts the entries to it. All the forms the log stores one page in count as that page: any query, with or without the trailing slash, .md, .jsonld, and MCP get_content calls for it. The other aggregates still cover the whole log. Entries follow the client filter, so browsers are left out unless you pass client="all", while the page block always counts them.',
+					),
 				),
 			),
 			'output_schema'       => array(
@@ -953,6 +958,63 @@ function mmsar_register_abilities() {
 							),
 						),
 					),
+					'page'                => array(
+						'type'        => 'object',
+						'description' => 'Recorded visits to the page asked for with path, over the last 30 days in the site\'s timezone. Absent when path was not given. Counts are a floor, like every count here (see throttle_seconds).',
+						'properties'  => array(
+							'path'         => array( 'type' => 'string' ),
+							'title'        => array(
+								'type'        => 'string',
+								'description' => 'Empty when the address is not a published post or page.',
+							),
+							'days'         => array( 'type' => 'integer' ),
+							'first_visit'  => array(
+								'type'        => 'string',
+								'description' => 'UTC datetime of the first recorded visit by anything, over the whole log. Empty when there is none.',
+							),
+							'visits'       => array(
+								'type'                 => 'object',
+								'description'          => 'Visits by who made them. "people" is browsers, and is absent when page views from people are not recorded. "agents" named themselves as an AI crawler, search bot or assistant. "known" is every other recognised bot. "rest" is unnamed software and spoofed requests.',
+								'additionalProperties' => array( 'type' => 'integer' ),
+							),
+							'spoofed'      => array(
+								'type'        => 'integer',
+								'description' => 'Visits that used a bot\'s name falsely. Counted under "rest" and left out of bots.',
+							),
+							'bots'         => array(
+								'type'        => 'array',
+								'description' => 'Every recognised bot that visited and which version it read: the HTML page, Markdown, JSON-LD, or the MCP server. AI assistants first, then AI search, AI training and the rest.',
+								'items'       => array(
+									'type'       => 'object',
+									'properties' => array(
+										'name'             => array( 'type' => 'string' ),
+										'crawler_category' => array( 'type' => 'string' ),
+										'identity'         => array(
+											'type'        => 'string',
+											'enum'        => array( 'verified', 'client', 'partly', 'uncheckable', 'unconfirmed' ),
+											'description' => 'How far its visits were confirmed. "client" is a user-run tool such as Claude Code. "uncheckable" means the operator publishes no way to check.',
+										),
+										'visits'           => array( 'type' => 'integer' ),
+										'html'             => array( 'type' => 'integer' ),
+										'markdown'         => array( 'type' => 'integer' ),
+										'jsonld'           => array( 'type' => 'integer' ),
+										'mcp'              => array( 'type' => 'integer' ),
+										'last_visit'       => array( 'type' => 'string' ),
+									),
+								),
+							),
+							'not_found'    => array(
+								'type'                 => 'object',
+								'description'          => 'Requests for a form of this address that found nothing, by the address asked for.',
+								'additionalProperties' => array( 'type' => 'integer' ),
+							),
+							'ai_referrals' => array(
+								'type'                 => 'object',
+								'description'          => 'People AI assistants sent to this page, by assistant. A floor. Empty when AI referrals are not being counted.',
+								'additionalProperties' => array( 'type' => 'integer' ),
+							),
+						),
+					),
 					'entries'             => array(
 						'type'        => 'array',
 						'description' => 'Individual entries, newest first. Omitted when summary_only is true.',
@@ -1064,6 +1126,11 @@ function mmsar_register_abilities() {
 				$crawlers     = 'ai' === $crawler
 					? array( MMSAR_Agent_Log::CRAWLER_AI_TRAINING, MMSAR_Agent_Log::CRAWLER_AI_SEARCH, MMSAR_Agent_Log::CRAWLER_AI_ASSISTANT )
 					: ( '' === $crawler ? array() : array( $crawler ) );
+				$asked        = isset( $input['path'] ) ? trim( sanitize_text_field( (string) $input['path'] ) ) : '';
+				$path         = '' === $asked ? '' : MMSAR_Agent_Pages::path_from_input( $asked );
+				if ( '' !== $asked && '' === $path ) {
+					return new WP_Error( 'mmsar_invalid_path', __( 'path must be a path starting with "/" or a full address on this site.', 'make-my-site-agent-ready' ) );
+				}
 
 				// Decide a few identities before reading, so a caller that keeps asking gradually
 				// verifies the log rather than being told forever that everything is pending. Same
@@ -1110,6 +1177,10 @@ function mmsar_register_abilities() {
 					'by_day'              => $summary['by_day'],
 				);
 
+				if ( '' !== $path ) {
+					$result['page'] = MMSAR_Agent_Pages::report( $path );
+				}
+
 				if ( $summary_only ) {
 					return $result;
 				}
@@ -1123,6 +1194,7 @@ function mmsar_register_abilities() {
 						'categories' => '' === $category ? array() : array( $category ),
 						'crawlers'   => $crawlers,
 						'signals'    => '' === $signal ? array() : array( $signal ),
+						'path'       => $path,
 					)
 				);
 				foreach ( $entries as $i => $entry ) {

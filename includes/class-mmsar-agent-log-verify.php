@@ -501,6 +501,12 @@ class MMSAR_Agent_Log_Verify {
 		// miss here falls through to reverse DNS.
 		'WoxaSearch'            => 'woxa',
 		'wwwdata-bot'           => 'wwwdata',
+		// Added 1.80.0. All three lists read raw on 2026-12-28; every logged address of each was inside.
+		// Range-only: MirendilBot's and SurfyBot's reverse DNS forward-confirms but neither operator
+		// documents it, and DomainMetaDataBot's is its hosts' generic names (Miriam, 2026-12-28).
+		'MirendilBot'           => 'mirendil',
+		'SurfyBot'              => 'surfy',
+		'DomainMetaDataBot'     => 'domainmetadata',
 	);
 
 	/**

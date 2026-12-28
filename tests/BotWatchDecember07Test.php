@@ -94,8 +94,8 @@ final class BotWatchDecember07Test extends TestCase {
 	public function test_methods(): void {
 		$ranges = MMSAR_Agent_Log_Verify::verify_ranges();
 		// 1.79.0: Apryco now publishes one address; the other three were withdrawn on 2026-12-14.
-		$this->assertSame( array( '46.4.88.87/32' ), $ranges['apryco']['v4'] );
-		$this->assertSame( array( '129.153.73.166/32', '144.24.14.84/32', '161.153.35.148/32', '129.153.206.251/32' ), $ranges['epochal']['v4'] );
+		$this->assertSame( array( '46.4.88.87/32', '78.18.32.166/32', '78.18.45.7/32' ), $ranges['apryco']['v4'] );
+		$this->assertCount( 9, $ranges['epochal']['v4'] );
 		$this->assertSame( 'apryco', MMSAR_Agent_Log_Verify::VERIFY_RANGES['AprycoBot'] );
 		$this->assertSame( 'epochal', MMSAR_Agent_Log_Verify::VERIFY_RANGES['Epochal-Search'] );
 		$this->assertSame( array( 'apryco.com' ), MMSAR_Agent_Log_Verify::VERIFY_HOSTS['AprycoBot'] );

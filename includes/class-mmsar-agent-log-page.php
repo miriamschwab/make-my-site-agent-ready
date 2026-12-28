@@ -30,15 +30,16 @@ class MMSAR_Agent_Log_Page {
 	const VISITS_PER_PAGE = 20;
 
 	/**
-	 * The three views of the same log, in tab order.
+	 * The four views of the same log, in tab order.
 	 *
 	 * The list (the "Logs" tab) is the default again since 1.71.0. The Summary was the default
 	 * from 1.55.0, and in use it was the wrong door: the person opening this screen mostly wants
 	 * to see what just happened, and the buttons that act on the log live on the list. Journeys
 	 * answer a different question — what one caller did in sequence — and that question is asked
-	 * less often, from a link or a tab rather than on arrival.
+	 * less often, from a link or a tab rather than on arrival. Pages (1.80.0) answers a third: what
+	 * happened at one address.
 	 */
-	const VIEWS = array( 'list', 'summary', 'journeys' );
+	const VIEWS = array( 'list', 'summary', 'journeys', 'pages' );
 
 	/**
 	 * Rows read per query while streaming an export.
@@ -61,6 +62,8 @@ class MMSAR_Agent_Log_Page {
 		add_action( 'admin_post_mmsar_export_agent_log', array( __CLASS__, 'handle_export' ) );
 		add_action( 'admin_post_mmsar_verify_agent_log', array( __CLASS__, 'handle_verify' ) );
 		add_action( 'admin_post_mmsar_recheck_agent_log', array( __CLASS__, 'handle_recheck' ) );
+		add_filter( 'post_row_actions', array( __CLASS__, 'row_action' ), 10, 2 );
+		add_filter( 'page_row_actions', array( __CLASS__, 'row_action' ), 10, 2 );
 	}
 
 	/**
@@ -97,6 +100,18 @@ class MMSAR_Agent_Log_Page {
 			. 'a.mmsar-idtile:hover,a.mmsar-idtile:focus{background:#f6f7f7;color:inherit;}'
 			. '.mmsar-idtile.is-active{background:#f0f6fc;box-shadow:inset 0 -2px 0 #2271b1;}'
 			. '.mmsar-chart .mmsar-bar:hover .mmsar-hit{fill:#f0f0f1;}'
+			. '.mmsar-ptable{width:100%;border-collapse:collapse;}'
+			. '.mmsar-ptable th{font-weight:400;font-size:12px;color:#50575e;text-align:left;padding:.3rem .4rem;white-space:nowrap;}'
+			. '.mmsar-ptable td{padding:.4rem;border-top:1px solid #f0f0f1;vertical-align:top;}'
+			. '.mmsar-ptable .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}'
+			. '.mmsar-ptable tbody.g td{background:#f6f7f7;border-top:1px solid #dcdcde;color:#1d2327;}'
+			. '.mmsar-ptable tbody[hidden]{display:none;}'
+			. '.mmsar-group{background:none;border:0;padding:0;font-weight:600;color:#2271b1;cursor:pointer;text-align:left;}'
+			. '.mmsar-group:before{content:"\\25B8\\00a0";}.mmsar-group[aria-expanded=true]:before{content:"\\25BE\\00a0";}'
+			. '.mmsar-pcard{background:#fff;border:1px solid #c3c4c7;padding:.8rem 1.1rem;}'
+			. '.mmsar-pcard h3{margin:0 0 .5rem;font-size:14px;}'
+			. '.mmsar-pcard ul{margin:0;}.mmsar-pcard li{margin:0;padding:.35rem 0;border-top:1px solid #f0f0f1;}.mmsar-pcard li:first-child{border-top:0;}'
+			. '.mmsar-count{display:flex;justify-content:space-between;gap:.6rem;}'
 		);
 	}
 
@@ -232,6 +247,29 @@ class MMSAR_Agent_Log_Page {
 				printf( '<input type="hidden" name="%1$s[]" value="%2$s">', esc_attr( $arg ), esc_attr( $value ) );
 			}
 		}
+		foreach ( array( 'path', 'bot' ) as $arg ) {
+			if ( ! empty( $filters[ $arg ] ) ) {
+				printf( '<input type="hidden" name="%1$s" value="%2$s">', esc_attr( $arg ), esc_attr( $filters[ $arg ] ) );
+			}
+		}
+	}
+
+	/**
+	 * The page and bot filters from a request, which are single values rather than ticked lists.
+	 *
+	 * Neither can be checked against a list: the page may be gone and the bot unknown to this
+	 * version. The path is reduced to its canonical form and both only ever reach a query hashed.
+	 *
+	 * @param array $raw Unslashed request values.
+	 * @return array{path: string, bot: string}
+	 */
+	private static function single_filters( $raw ) {
+		$path = isset( $raw['path'] ) && is_string( $raw['path'] ) ? MMSAR_Agent_Pages::path_from_input( sanitize_text_field( $raw['path'] ) ) : '';
+		$bot  = isset( $raw['bot'] ) && is_string( $raw['bot'] ) ? sanitize_text_field( $raw['bot'] ) : '';
+		return array(
+			'path' => $path,
+			'bot'  => $bot,
+		);
 	}
 
 	/**
@@ -415,7 +453,8 @@ class MMSAR_Agent_Log_Page {
 			'categories' => $pick( 'surface', MMSAR_Agent_Log::categories() ),
 			'crawlers'   => $pick( 'crawler', array_merge( MMSAR_Agent_Log::crawler_categories(), array( MMSAR_Agent_Log::CRAWLER_UNRECOGNISED ) ) ),
 			'signals'    => $pick( 'signal', MMSAR_Agent_Log_Signals::signals() ),
-		);
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce as above; sanitized in single_filters().
+		) + self::single_filters( wp_unslash( $_POST ) );
 	}
 
 	/**
@@ -479,7 +518,7 @@ class MMSAR_Agent_Log_Page {
 			'categories' => $pick( 'surface', MMSAR_Agent_Log::categories() ),
 			'crawlers'   => $pick( 'crawler', array_merge( MMSAR_Agent_Log::crawler_categories(), array( MMSAR_Agent_Log::CRAWLER_UNRECOGNISED ) ) ),
 			'signals'    => $pick( 'signal', MMSAR_Agent_Log_Signals::signals() ),
-		);
+		) + self::single_filters( $raw );
 	}
 
 	/**
@@ -536,7 +575,7 @@ class MMSAR_Agent_Log_Page {
 	 * @return bool
 	 */
 	private static function filters_active( $filters ) {
-		return (bool) ( $filters['verdicts'] || $filters['clients'] || $filters['categories'] || $filters['crawlers'] || ! empty( $filters['signals'] ) );
+		return (bool) ( $filters['verdicts'] || $filters['clients'] || $filters['categories'] || $filters['crawlers'] || ! empty( $filters['signals'] ) || ! empty( $filters['path'] ) || ! empty( $filters['bot'] ) );
 	}
 
 	/**
@@ -559,6 +598,12 @@ class MMSAR_Agent_Log_Page {
 		) as $arg => $key ) {
 			if ( ! empty( $filters[ $key ] ) ) {
 				$args[ $arg ] = $filters[ $key ];
+			}
+		}
+		foreach ( array( 'path', 'bot' ) as $arg ) {
+			if ( ! empty( $filters[ $arg ] ) ) {
+				// Encoded here because add_query_arg() does not, and a path may hold `&` or `+`.
+				$args[ $arg ] = rawurlencode( $filters[ $arg ] );
 			}
 		}
 		foreach ( (array) $extra as $arg => $value ) {
@@ -724,6 +769,7 @@ class MMSAR_Agent_Log_Page {
 				echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '">';
 			}
 		}
+		self::render_single_filters( $filters, $extra );
 
 		$surface_opts = array();
 		foreach ( MMSAR_Agent_Log::categories() as $cat ) {
@@ -866,6 +912,39 @@ class MMSAR_Agent_Log_Page {
 		}() );
 		</script>
 		<?php
+	}
+
+	/**
+	 * The page and bot the log is narrowed to, if any, each with a way out.
+	 *
+	 * They come from links on the Pages tab rather than from a tick box, so without this line
+	 * nothing on the screen would say why the list is short.
+	 *
+	 * @param array $filters Current filter set.
+	 * @param array $extra   View-state arguments.
+	 * @return void
+	 */
+	private static function render_single_filters( $filters, $extra ) {
+		$labels = array(
+			/* translators: %s: address of a page on this site */
+			'path' => __( 'Only this page: %s', 'make-my-site-agent-ready' ),
+			/* translators: %s: name of a bot */
+			'bot'  => __( 'Only this bot: %s', 'make-my-site-agent-ready' ),
+		);
+		$out    = '';
+		foreach ( $labels as $key => $label ) {
+			if ( empty( $filters[ $key ] ) ) {
+				continue;
+			}
+			$without = array_merge( $filters, array( $key => '' ) );
+			$url     = add_query_arg( self::filter_args( $without, $extra ), admin_url( 'options-general.php' ) );
+			$out    .= '<span style="margin-right:1.5rem;">' . sprintf( esc_html( $label ), '<strong>' . esc_html( $filters[ $key ] ) . '</strong>' )
+				. ' <a href="' . esc_url( $url ) . '">' . esc_html__( 'Remove', 'make-my-site-agent-ready' ) . '</a></span>'
+				. '<input type="hidden" name="' . esc_attr( $key ) . '" value="' . esc_attr( $filters[ $key ] ) . '">';
+		}
+		if ( '' !== $out ) {
+			echo '<p style="margin:0 0 .8rem;">' . $out . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Every part is escaped above.
+		}
 	}
 
 	/**
@@ -1228,6 +1307,16 @@ class MMSAR_Agent_Log_Page {
 			)
 		);
 
+		self::render_people_note( $mix );
+	}
+
+	/**
+	 * Says why a traffic chart has no People group, when it has none.
+	 *
+	 * @param array $mix A traffic mix: `groups` and `total`.
+	 * @return void
+	 */
+	private static function render_people_note( $mix ) {
 		if ( ! in_array( 'people', $mix['groups'], true ) && (int) $mix['total'] > 0 ) {
 			echo '<p class="description" style="margin:-.6rem 0 1em;">';
 			printf(
@@ -1285,6 +1374,9 @@ class MMSAR_Agent_Log_Page {
 	 * @param array $chart `title`, `description`, `aria`, `labels` (group => label), `colours`
 	 *                     (group => hex), `links` (group => filter args, optional per group),
 	 *                     `empty` (optional), `data` (`groups`, `daily`, `totals`, `total`).
+	 *                     Without a `title` it draws no card, for a caller that has its own
+	 *                     (1.80.0). `unit` is `day` (default) or `week`, and `count` is a function
+	 *                     giving the words for a bar's total, "12 requests" by default.
 	 * @return void
 	 */
 	private static function render_stacked_chart( array $chart ) {
@@ -1294,10 +1386,19 @@ class MMSAR_Agent_Log_Page {
 		$colours = $chart['colours'];
 		$links   = $chart['links'];
 		$total   = (int) $data['total'];
+		$weekly  = isset( $chart['unit'] ) && 'week' === $chart['unit'];
+		$words   = isset( $chart['count'] ) ? $chart['count'] : static function ( $n ) {
+			/* translators: %s: number of requests */
+			return sprintf( _n( '%s request', '%s requests', $n, 'make-my-site-agent-ready' ), number_format_i18n( $n ) );
+		};
 
-		echo '<div style="margin:1em 0;padding:.8rem 1.1rem;background:#fff;border:1px solid #c3c4c7;">';
-		echo '<h3 style="margin:0 0 .2rem;font-size:14px;">' . esc_html( $chart['title'] ) . '</h3>';
-		echo '<p class="description" style="margin:0 0 .7rem;">' . esc_html( $chart['description'] ) . '</p>';
+		if ( isset( $chart['title'] ) ) {
+			echo '<div style="margin:1em 0;padding:.8rem 1.1rem;background:#fff;border:1px solid #c3c4c7;">';
+			echo '<h3 style="margin:0 0 .2rem;font-size:14px;">' . esc_html( $chart['title'] ) . '</h3>';
+			echo '<p class="description" style="margin:0 0 .7rem;">' . esc_html( $chart['description'] ) . '</p>';
+		} else {
+			echo '<div>';
+		}
 
 		if ( $total < 1 ) {
 			$empty = isset( $chart['empty'] ) ? $chart['empty'] : __( 'Nothing recorded in the last 30 days.', 'make-my-site-agent-ready' );
@@ -1354,8 +1455,10 @@ class MMSAR_Agent_Log_Page {
 		$days   = array_keys( $data['daily'] );
 		$count  = count( $days );
 		$slot   = $plot_w / max( 1, $count );
-		$bar    = max( 2, $slot - 2 );
-		$today  = end( $days );
+		$bar    = max( 2, min( 60, $slot - 2 ) );
+		$every  = $weekly ? max( 1, (int) ceil( $count / 8 ) ) : 7;
+		// Today is drawn lighter because it is not over. A week's bar is mostly over days.
+		$today = $weekly ? '' : end( $days );
 
 		printf(
 			'<svg class="mmsar-chart" viewBox="0 0 %1$d %2$d" width="100%%" role="img" aria-label="%3$s" style="display:block;font-family:inherit;">',
@@ -1373,13 +1476,15 @@ class MMSAR_Agent_Log_Page {
 			$counts = $data['daily'][ $day ];
 			$sum    = array_sum( $counts );
 			$x      = $left + $i * $slot + ( $slot - $bar ) / 2;
-			$label  = self::day_label( (string) $day );
-			$parts  = array();
+			$short  = self::day_label( (string) $day );
+			/* translators: %s: date the week starts */
+			$label = $weekly ? sprintf( __( 'Week of %s', 'make-my-site-agent-ready' ), $short ) : $short;
+			$parts = array();
 			foreach ( $groups as $g ) {
 				$parts[] = $labels[ $g ] . ' ' . number_format_i18n( (int) $counts[ $g ] );
 			}
-			/* translators: 1: date, 2: total requests, 3: per-group counts */
-			$tip = sprintf( __( '%1$s: %2$s requests (%3$s)', 'make-my-site-agent-ready' ), $label, number_format_i18n( $sum ), implode( ', ', $parts ) );
+			/* translators: 1: date, 2: total, such as "12 requests", 3: per-group counts */
+			$tip = sprintf( __( '%1$s: %2$s (%3$s)', 'make-my-site-agent-ready' ), $label, $words( $sum ), implode( ', ', $parts ) );
 			if ( $day === $today ) {
 				$tip .= ' ' . __( '(today so far)', 'make-my-site-agent-ready' );
 			}
@@ -1409,17 +1514,18 @@ class MMSAR_Agent_Log_Page {
 				$y0 -= $hgt;
 			}
 			echo '</g>';
-			// A date under every seventh bar counted back from today, so today is always labelled.
-			if ( 0 === ( $count - 1 - $i ) % 7 ) {
+			// A date under every seventh day, or about eight of the weeks, counted back from the newest
+			// bar, so that one is always labelled.
+			if ( 0 === ( $count - 1 - $i ) % $every ) {
 				$anchor = $i === $count - 1 ? 'end' : 'middle';
 				$tx     = $i === $count - 1 ? $x + $bar : $x + $bar / 2;
-				printf( '<text x="%1$s" y="%2$d" text-anchor="%3$s" font-size="11" fill="#646970">%4$s</text>', esc_attr( (string) round( $tx, 1 ) ), (int) ( $h - 6 ), esc_attr( $anchor ), esc_html( $label ) );
+				printf( '<text x="%1$s" y="%2$d" text-anchor="%3$s" font-size="11" fill="#646970">%4$s</text>', esc_attr( (string) round( $tx, 1 ) ), (int) ( $h - 6 ), esc_attr( $anchor ), esc_html( $short ) );
 			}
 		}
 		echo '</svg>';
 
 		echo '<details style="margin-top:.3rem;"><summary style="cursor:pointer;color:#2271b1;font-size:12px;">' . esc_html__( 'Show as a table', 'make-my-site-agent-ready' ) . '</summary>';
-		echo '<table class="widefat striped" style="margin-top:.4rem;max-width:44rem;"><thead><tr><th>' . esc_html__( 'Day', 'make-my-site-agent-ready' ) . '</th>';
+		echo '<table class="widefat striped" style="margin-top:.4rem;max-width:44rem;"><thead><tr><th>' . ( $weekly ? esc_html__( 'Week of', 'make-my-site-agent-ready' ) : esc_html__( 'Day', 'make-my-site-agent-ready' ) ) . '</th>';
 		foreach ( $groups as $g ) {
 			echo '<th style="text-align:right;">' . esc_html( $labels[ $g ] ) . '</th>';
 		}
@@ -1495,14 +1601,7 @@ class MMSAR_Agent_Log_Page {
 	 * @return void
 	 */
 	private static function render_who_visited( $ov ) {
-		$styles = self::verdict_styles();
-		$pill   = array(
-			'verified'    => $styles[ MMSAR_Agent_Log_Verify::VERIFIED ],
-			'client'      => $styles[ MMSAR_Agent_Log_Verify::CLIENT ],
-			'partly'      => $styles[ MMSAR_Agent_Log_Verify::NODNS ],
-			'uncheckable' => $styles[ MMSAR_Agent_Log_Verify::UNVERIFIABLE ],
-			'unconfirmed' => $styles[ MMSAR_Agent_Log_Verify::UNCLAIMED ],
-		);
+		$pill = self::identity_pills();
 
 		echo '<div style="flex:3 1 26rem;padding:.8rem 1.1rem;background:#fff;border:1px solid #c3c4c7;">';
 		echo '<h3 style="margin:0 0 .5rem;font-size:14px;">' . esc_html__( 'Who visited', 'make-my-site-agent-ready' ) . '</h3>';
@@ -1751,6 +1850,12 @@ class MMSAR_Agent_Log_Page {
 			return;
 		}
 
+		if ( 'pages' === $view ) {
+			self::render_pages();
+			echo '</div>';
+			return;
+		}
+
 		// Journeys get the filters and nothing else. Until 1.71.0-dev.2 they repeated the Logs tab's
 		// panels above and below the visits, which made the two tabs look the same until scrolled.
 		if ( 'journeys' === $view ) {
@@ -1822,7 +1927,13 @@ class MMSAR_Agent_Log_Page {
 			// Long values (a query string, a scraper's token) are cut to the column with the whole
 			// value on hover, so one row cannot squeeze every other column.
 			$clip = 'display:inline-block;max-width:24em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top;';
-			echo '<td>' . ( '' === $detail ? '<span style="color:#8c8f94;">—</span>' : '<code style="' . esc_attr( $clip ) . '" title="' . esc_attr( $detail ) . '">' . esc_html( $detail ) . '</code>' );
+			$page = MMSAR_Agent_Pages::path_for_row( isset( $entry['surface'] ) ? $entry['surface'] : '', $detail );
+			echo '<td>' . ( '' !== $page ? '<a href="' . esc_url( self::page_url( $page ) ) . '" aria-label="' . esc_attr(
+				/* translators: %s: title or address of a page on this site */
+				sprintf( __( 'Agent activity on %s', 'make-my-site-agent-ready' ), $page )
+			) . '">' : '' );
+			echo '' === $detail ? '<span style="color:#8c8f94;">—</span>' : '<code style="' . esc_attr( $clip ) . '" title="' . esc_attr( $detail ) . '">' . esc_html( $detail ) . '</code>';
+			echo '' !== $page ? '</a>' : '';
 			if ( '' !== $arguments ) {
 				echo '<br><code style="' . esc_attr( $clip . 'font-size:11px;' ) . '" title="' . esc_attr( $arguments ) . '">' . esc_html( $arguments ) . '</code>';
 			}
@@ -1865,6 +1976,516 @@ class MMSAR_Agent_Log_Page {
 		self::render_log_settings();
 
 		echo '</div>';
+	}
+
+	/**
+	 * The Pages tab's address for a page.
+	 *
+	 * @param string $path   Path of the page.
+	 * @param string $period Optional period, a key of MMSAR_Agent_Pages::PERIODS.
+	 * @return string
+	 */
+	public static function page_url( $path, $period = '' ) {
+		$args = array(
+			'page' => self::SLUG,
+			'view' => 'pages',
+			'path' => rawurlencode( $path ),
+		);
+		if ( '' !== $period ) {
+			$args['period'] = $period;
+		}
+		return add_query_arg( $args, admin_url( 'options-general.php' ) );
+	}
+
+	/**
+	 * Adds "Agent activity" under a published post or page in its list table.
+	 *
+	 * Shown for the content types the plugin covers, to people who can open the Agent Log, and only
+	 * once there is a log to look in.
+	 *
+	 * @param array   $actions Row actions.
+	 * @param WP_Post $post    The row's post.
+	 * @return array
+	 */
+	public static function row_action( $actions, $post ) {
+		if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status || ! current_user_can( 'manage_options' )
+			|| ! in_array( $post->post_type, mmsar_get_enabled_post_types(), true ) || ! is_post_type_viewable( $post->post_type )
+			|| ( ! MMSAR_Agent_Log::is_active() && (int) get_option( MMSAR_Agent_Log::DB_VERSION_OPTION, 0 ) < 1 ) ) {
+			return $actions;
+		}
+		$actions['mmsar_activity'] = sprintf(
+			'<a href="%1$s" aria-label="%2$s">%3$s</a>',
+			esc_url( self::page_url( MMSAR_Agent_Pages::path_of( $post ) ) ),
+			/* translators: %s: title or address of a page on this site */
+			esc_attr( sprintf( __( 'Agent activity on %s', 'make-my-site-agent-ready' ), MMSAR_Agent_Pages::title( $post ) ) ),
+			esc_html__( 'Agent activity', 'make-my-site-agent-ready' )
+		);
+		return $actions;
+	}
+
+	/**
+	 * The posts and pages a typed title matched, to pick one from.
+	 *
+	 * @param WP_Post[] $posts Matches.
+	 * @return void
+	 */
+	private static function render_page_matches( $posts ) {
+		echo '<div class="mmsar-pcard" style="margin:1em 0;"><h3>' . esc_html__( 'More than one page matches. Which one?', 'make-my-site-agent-ready' ) . '</h3><ul>';
+		foreach ( $posts as $post ) {
+			$path = MMSAR_Agent_Pages::display_path( MMSAR_Agent_Pages::path_of( $post ), $post );
+			echo '<li><a href="' . esc_url( self::page_url( $path ) ) . '">' . esc_html( MMSAR_Agent_Pages::title( $post ) ) . '</a>'
+				. '<br><span style="font-size:12px;color:#646970;word-break:break-all;">' . esc_html( $path ) . '</span></li>';
+		}
+		echo '</ul></div>';
+	}
+
+	/**
+	 * The Pages tab (1.80.0): one page's visitors and what they read, or a list to pick from.
+	 *
+	 * @return void
+	 */
+	private static function render_pages() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only choice of what an admin screen shows.
+		$input  = isset( $_GET['path'] ) ? trim( sanitize_text_field( wp_unslash( $_GET['path'] ) ) ) : '';
+		$period = isset( $_GET['period'] ) ? sanitize_key( wp_unslash( $_GET['period'] ) ) : '30';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		if ( ! isset( MMSAR_Agent_Pages::PERIODS[ $period ] ) ) {
+			$period = '30';
+		}
+
+		$top   = MMSAR_Agent_Pages::top();
+		$found = MMSAR_Agent_Pages::resolve( $input );
+		$shown = '' !== $found['path'] ? MMSAR_Agent_Pages::display_path( $found['path'], $found['post'] ) : $input;
+
+		self::render_page_search( $shown, $top );
+
+		if ( '' !== $found['path'] ) {
+			self::render_page_activity( $found['path'], $shown, $found['post'], $period );
+			return;
+		}
+		if ( $found['matches'] ) {
+			self::render_page_matches( $found['matches'] );
+			return;
+		}
+		if ( '' !== $input ) {
+			echo '<p style="color:#8a1c11;">' . esc_html__( 'No published page has that address or title, and the log has no visits to it. Try another, or pick one below.', 'make-my-site-agent-ready' ) . '</p>';
+		}
+		self::render_top_pages( $top );
+	}
+
+	/**
+	 * The Pages tab's search field, with the busiest pages and newest posts as suggestions.
+	 *
+	 * @param string $value What the field holds.
+	 * @param array  $top   MMSAR_Agent_Pages::top().
+	 * @return void
+	 */
+	private static function render_page_search( $value, $top ) {
+		$options = array();
+		foreach ( $top as $page ) {
+			$options[ $page['path'] ] = $page['title'];
+		}
+		$recent = get_posts(
+			array(
+				'post_type'              => mmsar_get_enabled_post_types(),
+				'post_status'            => 'publish',
+				'posts_per_page'         => 100,
+				'update_post_meta_cache' => false,
+			)
+		);
+		foreach ( $recent as $post ) {
+			$path = MMSAR_Agent_Pages::display_path( MMSAR_Agent_Pages::path_of( $post ), $post );
+			if ( ! isset( $options[ $path ] ) ) {
+				$options[ $path ] = MMSAR_Agent_Pages::title( $post );
+			}
+		}
+
+		echo '<form method="get" action="' . esc_url( admin_url( 'options-general.php' ) ) . '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 0;">';
+		echo '<input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '"><input type="hidden" name="view" value="pages">';
+		echo '<label for="mmsar-page" style="font-weight:600;">' . esc_html__( 'Page', 'make-my-site-agent-ready' ) . '</label>';
+		echo '<input type="text" id="mmsar-page" name="path" list="mmsar-page-list" autocomplete="off" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr__( 'Path, full address or title', 'make-my-site-agent-ready' ) . '" style="flex:1 1 260px;max-width:460px;">';
+		echo '<datalist id="mmsar-page-list">';
+		foreach ( $options as $path => $title ) {
+			echo '<option value="' . esc_attr( (string) $path ) . '">' . esc_html( $title ) . '</option>';
+		}
+		echo '</datalist>';
+		echo '<button type="submit" class="button">' . esc_html__( 'Show activity', 'make-my-site-agent-ready' ) . '</button>';
+		echo '</form>';
+	}
+
+	/**
+	 * The pages AI agents visited most, which is what the Pages tab opens on.
+	 *
+	 * @param array $top MMSAR_Agent_Pages::top().
+	 * @return void
+	 */
+	private static function render_top_pages( $top ) {
+		echo '<div class="mmsar-pcard" style="margin:1em 0;"><h3 style="margin-bottom:.2rem;">' . esc_html__( 'Pages AI agents visit most', 'make-my-site-agent-ready' ) . '</h3>';
+		if ( ! $top ) {
+			echo '<p style="color:#646970;margin:0;"><em>' . esc_html__( 'No AI agent visited a post or page in the last 30 days.', 'make-my-site-agent-ready' ) . '</em></p></div>';
+			return;
+		}
+		$people = 'all' === MMSAR_Agent_Log::page_view_mode();
+		echo '<p class="description" style="margin:0 0 .5rem;">' . esc_html__( 'Last 30 days. Choose a page to see who visited it and what they read.', 'make-my-site-agent-ready' ) . '</p>';
+		echo '<div style="overflow-x:auto;"><table class="mmsar-ptable"><thead><tr>';
+		echo '<th>' . esc_html__( 'Page', 'make-my-site-agent-ready' ) . '</th>';
+		echo '<th class="r">' . esc_html__( 'AI agent visits', 'make-my-site-agent-ready' ) . '</th>';
+		echo '<th class="r">' . esc_html__( 'Different AI agents', 'make-my-site-agent-ready' ) . '</th>';
+		echo '<th class="r">' . esc_html__( 'As Markdown', 'make-my-site-agent-ready' ) . '</th>';
+		echo '<th class="r">' . esc_html__( 'Other known bots', 'make-my-site-agent-ready' ) . '</th>';
+		if ( $people ) {
+			echo '<th class="r">' . esc_html__( 'People', 'make-my-site-agent-ready' ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( $top as $page ) {
+			echo '<tr><td><a href="' . esc_url( self::page_url( $page['path'] ) ) . '">' . esc_html( $page['title'] ) . '</a>'
+				. '<br><span style="font-size:12px;color:#646970;word-break:break-all;">' . esc_html( $page['path'] ) . '</span></td>';
+			echo '<td class="r"><strong>' . esc_html( number_format_i18n( $page['agents'] ) ) . '</strong></td>';
+			echo '<td class="r">' . esc_html( number_format_i18n( $page['names'] ) ) . '</td>';
+			echo '<td class="r">' . esc_html( number_format_i18n( (int) round( 100 * $page['markdown'] / $page['agents'] ) ) ) . '%</td>';
+			echo '<td class="r">' . esc_html( number_format_i18n( $page['known'] ) ) . '</td>';
+			if ( $people ) {
+				echo '<td class="r">' . esc_html( number_format_i18n( $page['people'] ) ) . '</td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table></div></div>';
+	}
+
+	/**
+	 * One page's activity.
+	 *
+	 * @param string       $path   Canonical path.
+	 * @param string       $shown  The path as displayed.
+	 * @param WP_Post|null $post   The page, or null for an address that is not a post.
+	 * @param string       $period A key of MMSAR_Agent_Pages::PERIODS.
+	 * @return void
+	 */
+	private static function render_page_activity( $path, $shown, $post, $period ) {
+		$data = MMSAR_Agent_Pages::get( $path, $period );
+		$ever = '' !== $data['first'];
+		if ( $post ) {
+			$title = MMSAR_Agent_Pages::title( $post );
+			$view  = (string) get_permalink( $post );
+		} else {
+			$title = MMSAR_Agent_Pages::home_path() === $path ? __( 'Home page', 'make-my-site-agent-ready' ) : $shown;
+			$view  = MMSAR_Agent_Pages::home_path() === $path ? home_url( '/' ) : '';
+		}
+
+		$links = array();
+		if ( '' !== $view ) {
+			$links[] = '<a href="' . esc_url( $view ) . '">' . esc_html__( 'View', 'make-my-site-agent-ready' ) . '</a>';
+		}
+		$edit = $post ? (string) get_edit_post_link( $post->ID, 'raw' ) : '';
+		if ( '' !== $edit ) {
+			$links[] = '<a href="' . esc_url( $edit ) . '">' . esc_html__( 'Edit', 'make-my-site-agent-ready' ) . '</a>';
+		}
+		if ( $ever || $data['notfound'] ) {
+			$links[] = '<a href="' . esc_url( self::page_log_url( $path ) ) . '">' . esc_html__( 'Open in Logs', 'make-my-site-agent-ready' ) . '</a>';
+		}
+
+		echo '<h2 style="font-size:20px;margin:20px 0 2px;line-height:1.3;">' . esc_html( $title ) . '</h2>';
+		echo '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:flex-end;">';
+		echo '<div>' . ( $title !== $shown ? '<span style="word-break:break-all;">' . esc_html( $shown ) . '</span> &nbsp;' : '' ) . wp_kses_post( implode( ' · ', $links ) ) . '</div>';
+		if ( $ever ) {
+			$periods = array(
+				'30'  => __( '30 days', 'make-my-site-agent-ready' ),
+				'90'  => __( '90 days', 'make-my-site-agent-ready' ),
+				'all' => __( 'Everything', 'make-my-site-agent-ready' ),
+			);
+			echo '<div role="group" aria-label="' . esc_attr__( 'Period', 'make-my-site-agent-ready' ) . '" class="button-group" style="display:inline-flex;">';
+			foreach ( $periods as $key => $label ) {
+				$current = (string) $key === $period;
+				echo '<a class="button' . ( $current ? ' button-primary' : '' ) . '"' . ( $current ? ' aria-current="true"' : '' ) . ' href="' . esc_url( self::page_url( $shown, (string) $key ) ) . '">' . esc_html( $label ) . '</a>';
+			}
+			echo '</div>';
+		}
+		echo '</div>';
+
+		if ( $ever ) {
+			self::render_page_summary( $path, $data, $period );
+		}
+
+		echo '<div style="display:flex;flex-wrap:wrap;gap:1em;align-items:flex-start;margin:1em 0;">';
+		echo '<div class="mmsar-pcard" style="flex:3 1 560px;min-width:0;box-sizing:border-box;">';
+		if ( $ever ) {
+			self::render_page_bots( $path, $data );
+		} else {
+			echo '<p style="margin:0;">' . esc_html__( 'Nothing has been recorded for this page yet.', 'make-my-site-agent-ready' );
+			if ( '' !== $data['log_began'] ) {
+				/* translators: %s: date */
+				echo ' ' . esc_html( sprintf( __( 'The log began on %s.', 'make-my-site-agent-ready' ), self::full_date( $data['log_began'] ) ) );
+			}
+			echo '</p>';
+		}
+		echo '</div>';
+		echo '<div style="flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:1em;">';
+		self::render_page_readiness( $post );
+		self::render_page_referrals( $data['referrals'] );
+		if ( $data['notfound'] ) {
+			echo '<div class="mmsar-pcard"><h3>' . esc_html__( 'Requests that found nothing', 'make-my-site-agent-ready' ) . '</h3><ul>';
+			foreach ( $data['notfound'] as $asked => $n ) {
+				echo '<li class="mmsar-count"><span style="word-break:break-all;">' . esc_html( (string) $asked ) . '</span><strong>' . esc_html( number_format_i18n( $n ) ) . '</strong></li>';
+			}
+			echo '</ul></div>';
+		}
+		echo '</div></div>';
+
+		if ( $ever ) {
+			echo '<p class="description">' . esc_html__( 'Counts are visits recorded, not every request: the log keeps one per bot, version of the page and address every five minutes.', 'make-my-site-agent-ready' ) . '</p>';
+		}
+	}
+
+	/**
+	 * A stored UTC datetime as a date in the site's own format.
+	 *
+	 * @param string $utc Stored datetime.
+	 * @return string
+	 */
+	private static function full_date( $utc ) {
+		return (string) wp_date( (string) get_option( 'date_format', 'F j, Y' ), (int) strtotime( $utc . ' UTC' ) );
+	}
+
+	/**
+	 * The Logs tab narrowed to one page, browsers included, plus any other filters.
+	 *
+	 * @param string $path  Canonical path.
+	 * @param array  $extra More filters.
+	 * @return string
+	 */
+	private static function page_log_url( $path, $extra = array() ) {
+		$filters = $extra + array(
+			'path'    => $path,
+			'clients' => array_merge( MMSAR_Agent_Log::client_types(), array( 'unrecorded' ) ),
+		);
+		return add_query_arg( self::filter_args( $filters, array( 'view' => 'list' ) ), admin_url( 'options-general.php' ) );
+	}
+
+	/**
+	 * Filters that select exactly what the Pages tab counts for named bots: visits that got the
+	 * page, without the ones that used the name falsely.
+	 *
+	 * @return array
+	 */
+	private static function counted_filters() {
+		return array(
+			'categories' => array( MMSAR_Agent_Log::CAT_HTML, MMSAR_Agent_Log::CAT_MARKDOWN, MMSAR_Agent_Log::CAT_DOCS, MMSAR_Agent_Log::CAT_MCP ),
+			'verdicts'   => array_values( array_diff( array_merge( MMSAR_Agent_Log_Verify::verdicts(), array( 'pending' ) ), array( MMSAR_Agent_Log_Verify::FAILED ) ) ),
+		);
+	}
+
+	/**
+	 * The one-sentence finding and the chart.
+	 *
+	 * @param string $path   Canonical path.
+	 * @param array  $data   MMSAR_Agent_Pages::get().
+	 * @param string $period A key of MMSAR_Agent_Pages::PERIODS.
+	 * @return void
+	 */
+	private static function render_page_summary( $path, $data, $period ) {
+		$when = array(
+			'30'  => __( 'in the last 30 days', 'make-my-site-agent-ready' ),
+			'90'  => __( 'in the last 90 days', 'make-my-site-agent-ready' ),
+			'all' => __( 'since the log began', 'make-my-site-agent-ready' ),
+		);
+		$ai   = $data['ai'];
+
+		echo '<div class="mmsar-pcard" style="margin:1em 0;"><p style="margin:0 0 .8rem;font-size:14px;color:#1d2327;">';
+		if ( $ai['agents'] > 0 ) {
+			printf(
+				/* translators: 1: number of AI agents, 2: number of times, 3: the period, 4: a percentage */
+				esc_html__( '%1$s visited this page %2$s %3$s, %4$s%% of them for the Markdown version.', 'make-my-site-agent-ready' ),
+				/* translators: %s: number of AI agents */
+				'<strong>' . esc_html( sprintf( _n( '%s AI agent', '%s AI agents', $ai['agents'], 'make-my-site-agent-ready' ), number_format_i18n( $ai['agents'] ) ) ) . '</strong>',
+				/* translators: %s: number of visits */
+				'<strong>' . esc_html( sprintf( _n( '%s time', '%s times', $ai['visits'], 'make-my-site-agent-ready' ), number_format_i18n( $ai['visits'] ) ) ) . '</strong>',
+				esc_html( $when[ $period ] ),
+				esc_html( number_format_i18n( (int) round( 100 * $ai['markdown'] / $ai['visits'] ) ) )
+			);
+		} else {
+			/* translators: %s: period, such as "in the last 30 days" */
+			echo esc_html( sprintf( __( 'No AI agent visited this page %s.', 'make-my-site-agent-ready' ), $when[ $period ] ) );
+		}
+		/* translators: %s: date */
+		echo ' <span style="color:#646970;">' . esc_html( sprintf( __( 'First visit of any kind on record: %s.', 'make-my-site-agent-ready' ), self::full_date( $data['first'] ) ) ) . '</span></p>';
+
+		$labels = array();
+		$links  = array();
+		foreach ( MMSAR_Agent_Overview::MIX_GROUPS as $g ) {
+			$labels[ $g ] = MMSAR_Agent_Overview::mix_label( $g );
+		}
+		$all             = array_merge( MMSAR_Agent_Log::client_types(), array( 'unrecorded' ) );
+		$links['agents'] = self::counted_filters() + array(
+			'path'     => $path,
+			'clients'  => $all,
+			'crawlers' => MMSAR_Agent_Overview::AGENT_CATEGORIES,
+		);
+		$links['known']  = array( 'crawlers' => array_values( array_diff( MMSAR_Agent_Log::crawler_categories(), MMSAR_Agent_Overview::AGENT_CATEGORIES ) ) ) + $links['agents'];
+		$links['people'] = array(
+			'clients'  => array( MMSAR_Agent_Log::CLIENT_BROWSER ),
+			'crawlers' => array( MMSAR_Agent_Log::CRAWLER_UNRECOGNISED ),
+		) + $links['agents'];
+
+		self::render_stacked_chart(
+			array(
+				'aria'    => 'week' === $data['unit']
+					? __( 'Visits to this page per week, stacked by who made them. The same numbers are in the table below the chart.', 'make-my-site-agent-ready' )
+					: __( 'Visits to this page per day, stacked by who made them. The same numbers are in the table below the chart.', 'make-my-site-agent-ready' ),
+				'labels'  => $labels,
+				'colours' => self::mix_colours(),
+				'links'   => $links,
+				'unit'    => $data['unit'],
+				'count'   => static function ( $n ) {
+					/* translators: %s: number of visits */
+					return sprintf( _n( '%s visit', '%s visits', $n, 'make-my-site-agent-ready' ), number_format_i18n( $n ) );
+				},
+				'empty'   => __( 'No visits recorded in this period.', 'make-my-site-agent-ready' ),
+				'data'    => $data['mix'],
+			)
+		);
+		echo '</div>';
+		self::render_people_note( $data['mix'] );
+	}
+
+	/**
+	 * The bots that visited, by purpose, with what each one read.
+	 *
+	 * @param string $path Canonical path.
+	 * @param array  $data MMSAR_Agent_Pages::get().
+	 * @return void
+	 */
+	private static function render_page_bots( $path, $data ) {
+		echo '<h3>' . esc_html__( 'Which bots visited, and what they read', 'make-my-site-agent-ready' ) . '</h3>';
+		if ( ! $data['groups'] ) {
+			echo '<p style="color:#646970;margin:0;"><em>' . esc_html__( 'No recognised bots in this period.', 'make-my-site-agent-ready' ) . '</em></p>';
+		} else {
+			$heads = array(
+				'html'     => __( 'HTML', 'make-my-site-agent-ready' ),
+				'markdown' => __( 'Markdown', 'make-my-site-agent-ready' ),
+				'jsonld'   => __( 'JSON-LD', 'make-my-site-agent-ready' ),
+				'mcp'      => __( 'MCP', 'make-my-site-agent-ready' ),
+			);
+			echo '<div style="overflow-x:auto;"><table class="mmsar-ptable"><thead><tr>';
+			echo '<th>' . esc_html__( 'Bot', 'make-my-site-agent-ready' ) . '</th><th>' . esc_html__( 'Identity', 'make-my-site-agent-ready' ) . '</th>';
+			echo '<th class="r">' . esc_html__( 'Visits', 'make-my-site-agent-ready' ) . '</th>';
+			foreach ( $heads as $format => $head ) {
+				echo '<th class="r"' . ( 'mcp' === $format ? ' title="' . esc_attr__( 'Read through the site\'s MCP server', 'make-my-site-agent-ready' ) . '"' : '' ) . '>' . esc_html( $head ) . '</th>';
+			}
+			echo '<th class="r">' . esc_html__( 'Last visit', 'make-my-site-agent-ready' ) . '</th></tr></thead>';
+
+			$pills = self::identity_pills();
+			foreach ( $data['groups'] as $i => $group ) {
+				$id = 'mmsar-bots-' . $i;
+				/* translators: %s: number of bots */
+				$count = sprintf( _n( '%s bot', '%s bots', count( $group['bots'] ), 'make-my-site-agent-ready' ), number_format_i18n( count( $group['bots'] ) ) );
+				echo '<tbody class="g"><tr><td colspan="2"><button type="button" class="mmsar-group" aria-expanded="true" aria-controls="' . esc_attr( $id ) . '"' . ( $group['ai'] ? '' : ' data-closed="1"' ) . '>'
+					. esc_html( MMSAR_Agent_Log::crawler_category_label( $group['category'] ) ) . '</button> <span style="color:#646970;">'
+					. esc_html( $count ) . '</span></td>';
+				echo '<td class="r"><strong>' . esc_html( number_format_i18n( $group['n'] ) ) . '</strong></td>';
+				foreach ( array_keys( $heads ) as $format ) {
+					echo '<td class="r">' . ( $group['formats'][ $format ] ? esc_html( number_format_i18n( $group['formats'][ $format ] ) ) : '' ) . '</td>';
+				}
+				echo '<td></td></tr></tbody><tbody id="' . esc_attr( $id ) . '">';
+				foreach ( $group['bots'] as $bot ) {
+					$url = self::page_log_url( $path, self::counted_filters() + array( 'bot' => $bot['name'] ) );
+					echo '<tr><td style="padding-left:1.1rem;">' . esc_html( $bot['name'] ) . '</td>';
+					echo '<td><span style="' . esc_attr( $pills[ $bot['identity'] ] ) . 'display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;white-space:nowrap;">' . esc_html( MMSAR_Agent_Overview::identity_label( $bot['identity'] ) ) . '</span></td>';
+					/* translators: %s: name of a bot */
+					echo '<td class="r"><a href="' . esc_url( $url ) . '" title="' . esc_attr( sprintf( __( 'Show %s\'s visits in Logs', 'make-my-site-agent-ready' ), $bot['name'] ) ) . '">' . esc_html( number_format_i18n( $bot['n'] ) ) . '</a></td>';
+					foreach ( array_keys( $heads ) as $format ) {
+						echo '<td class="r">' . ( $bot['formats'][ $format ] ? esc_html( number_format_i18n( $bot['formats'][ $format ] ) ) : '<span style="color:#8c8f94;">–</span>' ) . '</td>';
+					}
+					$stamp = (int) strtotime( $bot['last'] . ' UTC' );
+					echo '<td class="r" title="' . esc_attr( (string) wp_date( 'Y-m-d H:i', $stamp ) ) . '">' . esc_html( (string) wp_date( wp_date( 'Y', $stamp ) === wp_date( 'Y' ) ? 'M j' : 'M j Y', $stamp ) ) . '</td></tr>';
+				}
+				echo '</tbody>';
+			}
+			echo '</table></div>';
+			// Every group is open in the markup, so nothing is out of reach without this script.
+			?>
+			<script>
+			document.querySelectorAll( '.mmsar-group' ).forEach( function ( button ) {
+				var rows = document.getElementById( button.getAttribute( 'aria-controls' ) );
+				function show( open ) {
+					rows.hidden = ! open;
+					button.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+				}
+				button.addEventListener( 'click', function () { show( rows.hidden ); } );
+				if ( button.dataset.closed ) { show( false ); }
+			} );
+			</script>
+			<?php
+		}
+
+		if ( $data['spoofed'] > 0 ) {
+			$url = self::page_log_url( $path, array( 'verdicts' => array( MMSAR_Agent_Log_Verify::FAILED ) ) );
+			echo '<p class="description" style="margin:.7rem 0 0;">';
+			printf(
+				/* translators: %s: linked number of visits, such as "3 visits" */
+				esc_html__( 'Not listed: %s that used a bot\'s name falsely.', 'make-my-site-agent-ready' ),
+				/* translators: %s: number of visits */
+				'<a href="' . esc_url( $url ) . '">' . esc_html( sprintf( _n( '%s visit', '%s visits', $data['spoofed'], 'make-my-site-agent-ready' ), number_format_i18n( $data['spoofed'] ) ) ) . '</a>'
+			);
+			echo '</p>';
+		}
+	}
+
+	/**
+	 * What an agent can read at this page.
+	 *
+	 * @param WP_Post|null $post The page, or null.
+	 * @return void
+	 */
+	private static function render_page_readiness( $post ) {
+		echo '<div class="mmsar-pcard"><h3>' . esc_html__( 'What agents can read here', 'make-my-site-agent-ready' ) . '</h3><ul>';
+		foreach ( MMSAR_Agent_Pages::readiness( $post ) as $item ) {
+			$label = '' !== $item['url'] ? '<a href="' . esc_url( $item['url'] ) . '">' . esc_html( $item['label'] ) . '</a>' : esc_html( $item['label'] );
+			echo '<li><span aria-hidden="true">' . ( $item['ok'] ? '✓' : '✗' ) . '</span> ' . wp_kses_post( $label );
+			if ( '' !== $item['note'] ) {
+				echo esc_html( ( $item['ok'] ? ', ' : ': ' ) . $item['note'] );
+			}
+			echo '</li>';
+		}
+		echo '</ul></div>';
+	}
+
+	/**
+	 * People AI assistants sent to this page.
+	 *
+	 * @param array<string, int> $referrals Assistant key => people.
+	 * @return void
+	 */
+	private static function render_page_referrals( $referrals ) {
+		echo '<div class="mmsar-pcard"><h3>' . esc_html__( 'People sent here by AI assistants', 'make-my-site-agent-ready' ) . '</h3>';
+		if ( $referrals ) {
+			echo '<ul>';
+			foreach ( $referrals as $assistant => $n ) {
+				echo '<li class="mmsar-count"><span>' . esc_html( MMSAR_Referrals::label( (string) $assistant ) ) . '</span><strong>' . esc_html( number_format_i18n( $n ) ) . '</strong></li>';
+			}
+			echo '</ul><p class="description" style="margin:.5rem 0 0;">' . esc_html__( 'A floor: most assistants don\'t say where a visitor came from.', 'make-my-site-agent-ready' ) . '</p>';
+		} elseif ( MMSAR_Referrals::is_enabled() ) {
+			echo '<p style="color:#646970;margin:0;">' . esc_html__( 'None recorded in this period.', 'make-my-site-agent-ready' ) . '</p>';
+		} else {
+			echo '<p style="color:#646970;margin:0;">' . esc_html__( 'Not being counted.', 'make-my-site-agent-ready' )
+				. ' <a href="' . esc_url( admin_url( 'options-general.php?page=make-my-site-agent-ready#mmsar-referrals' ) ) . '">' . esc_html__( 'Switch it on in the settings', 'make-my-site-agent-ready' ) . '</a></p>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Badge styles for the identity words, shared by the Summary and Pages tabs.
+	 *
+	 * @return array<string, string> Identity => inline style.
+	 */
+	private static function identity_pills() {
+		$styles = self::verdict_styles();
+		return array(
+			'verified'    => $styles[ MMSAR_Agent_Log_Verify::VERIFIED ],
+			'client'      => $styles[ MMSAR_Agent_Log_Verify::CLIENT ],
+			'partly'      => $styles[ MMSAR_Agent_Log_Verify::NODNS ],
+			'uncheckable' => $styles[ MMSAR_Agent_Log_Verify::UNVERIFIABLE ],
+			'unconfirmed' => $styles[ MMSAR_Agent_Log_Verify::UNCLAIMED ],
+		);
 	}
 
 	/**
@@ -2238,6 +2859,7 @@ class MMSAR_Agent_Log_Page {
 			return '<code>' . esc_html( $ip ) . '</code>';
 		}
 
+		unset( $filters['path'], $filters['bot'] );
 		$url = add_query_arg(
 			self::filter_args(
 				$filters,
@@ -2272,16 +2894,17 @@ class MMSAR_Agent_Log_Page {
 			'list'     => __( 'Logs', 'make-my-site-agent-ready' ),
 			'summary'  => __( 'Summary', 'make-my-site-agent-ready' ),
 			'journeys' => __( 'Journeys', 'make-my-site-agent-ready' ),
+			'pages'    => __( 'Pages', 'make-my-site-agent-ready' ),
 		);
 
 		echo '<h2 class="nav-tab-wrapper" style="margin-bottom:0;">';
 		foreach ( $tabs as $slug => $label ) {
-			// The Summary takes no filters: it always reads the whole window.
-			if ( 'summary' === $slug ) {
+			// The Summary and Pages take no filters: each reads everything it covers.
+			if ( 'summary' === $slug || 'pages' === $slug ) {
 				$url = add_query_arg(
 					array(
 						'page' => self::SLUG,
-						'view' => 'summary',
+						'view' => $slug,
 					),
 					admin_url( 'options-general.php' )
 				);
@@ -2293,11 +2916,14 @@ class MMSAR_Agent_Log_Page {
 				);
 				continue;
 			}
-			$args = array( 'view' => $slug );
+			$args  = array( 'view' => $slug );
+			$carry = $filters;
 			if ( 'journeys' === $slug ) {
 				$args['ip'] = $ip;
+				// One page or one bot takes a journey apart: every visit would be a single step.
+				unset( $carry['path'], $carry['bot'] );
 			}
-			$url = add_query_arg( self::filter_args( $filters, $args ), admin_url( 'options-general.php' ) );
+			$url = add_query_arg( self::filter_args( $carry, $args ), admin_url( 'options-general.php' ) );
 			printf(
 				'<a href="%1$s" class="nav-tab%2$s">%3$s</a>',
 				esc_url( $url ),

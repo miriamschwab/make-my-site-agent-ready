@@ -2,7 +2,8 @@
  * Make My Site Agent-Ready: WebMCP bridge.
  *
  * Registers this site's read-only MCP tools with an agent working in the browser, through
- * document.modelContext. Loaded only by the inline loader, and only where the browser has the API.
+ * window.toolManager or, where the browser doesn't have it, the older document.modelContext. Loaded
+ * only by the inline loader, and only where the browser has one of them.
  *
  * Nothing here implements a tool. Names, descriptions and input schemas come from the site's MCP
  * server card, and every call goes to the MCP endpoint, so search, the noindex and password rules,
@@ -11,8 +12,14 @@
 (function () {
   'use strict';
 
-  var mc = document.modelContext || navigator.modelContext;
-  if (!mc || typeof mc.registerTool !== 'function') return;
+  // The method is what counts, not the object: a page's own script may already use these names.
+  function usable(api) { return api && typeof api.registerTool === 'function' ? api : null; }
+
+  // The WebMCP draft moved registration to window.toolManager on 2026-12-14. Only one is used, so a
+  // browser with both never sees a tool twice.
+  var modern = usable(window.toolManager);
+  var mc = modern || usable(document.modelContext) || usable(navigator.modelContext);
+  if (!mc) return;
 
   var script = document.currentScript;
 
@@ -150,6 +157,46 @@
     });
   }
 
+  // What every tool returns through toolManager, which requires a schema and lets an agent reject
+  // output that doesn't match it. One of two objects: a result (`text`, and `structuredContent` where
+  // the tool has data), or a failure as failure() builds it.
+  var OUTPUT_SCHEMA = {
+    type: 'object',
+    properties: {
+      text: { type: 'string', description: 'The result as text.' },
+      structuredContent: { type: ['object', 'array'], description: 'The same result as data, where the tool has it.' },
+      error: { type: 'string', description: 'Why the call failed. Present only on a failure.' },
+      code: { type: ['number', 'null'], description: 'JSON-RPC error code, or null.' },
+      retryable: { type: 'boolean', description: 'Whether the same call can work later.' },
+      kind: { type: 'string', enum: ['tool', 'rpc', 'http', 'network', 'cancelled'] }
+    },
+    anyOf: [
+      { required: ['text'] },
+      { required: ['error', 'code', 'retryable', 'kind'] }
+    ]
+  };
+
+  // The same tool in toolManager's shape: what describes it moves under naturalLanguageProperties,
+  // and the hints are words instead of booleans. A plain-text result becomes { text }, to match the
+  // schema; the older API keeps getting the bare string.
+  function modernize(definition) {
+    return {
+      name: definition.name,
+      naturalLanguageProperties: {
+        title: definition.title,
+        description: definition.description,
+        inputSchema: definition.inputSchema,
+        outputSchema: OUTPUT_SCHEMA,
+        annotations: { effectHint: 'none', outputTrustHint: 'untrusted' }
+      },
+      execute: function (args, options) {
+        return definition.execute(args, options).then(function (output) {
+          return typeof output === 'string' ? { text: output } : output;
+        });
+      }
+    };
+  }
+
   function register(raw) {
     var tool = adapt(raw);
     var definition = {
@@ -174,7 +221,7 @@
     // Returns a promise that settles when the browser has the tool or has refused it, and never
     // rejects. registerTool()'s own promise resolves once the tool can be read (Chrome 151).
     try {
-      var pending = mc.registerTool(definition);
+      var pending = mc.registerTool(modern ? modernize(definition) : definition);
       // Each registration stands alone: one that is refused (a name already taken on this page,
       // say) must not stop the rest.
       if (pending && typeof pending.then === 'function') {

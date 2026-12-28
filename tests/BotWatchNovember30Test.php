@@ -127,18 +127,22 @@ final class BotWatchNovember30Test extends TestCase {
 	/**
 	 * Every group was captured on 2026-11-30 except Alpost, whose source page is gone, the two
 	 * groups 1.77.0 added from the 2026-12-07 bot watch, and the groups 1.79.0 refreshed or added
-	 * on 2026-12-14 (the six that changed, and WOXA and wwwdata.co).
+	 * on 2026-12-14 (the six that changed, and WOXA and wwwdata.co), and on 2026-12-28 by 1.80.0.
 	 */
 	public function test_capture_dates(): void {
 		$dates = array(
 			'alpost'          => '2026-11-23',
-			'epochal'         => '2026-12-07',
+			'epochal'         => '2026-12-28',
 			'anthropic'       => '2026-12-14',
 			'openai'          => '2026-12-14',
 			'openai-outbound' => '2026-12-14',
 			'parallel'        => '2026-12-14',
 			'xpanse'          => '2026-12-14',
-			'apryco'          => '2026-12-14',
+			'apryco'          => '2026-12-28',
+			'anthropic-agent' => '2026-12-28',
+			'mirendil'        => '2026-12-28',
+			'surfy'           => '2026-12-28',
+			'domainmetadata'  => '2026-12-28',
 			'woxa'            => '2026-12-14',
 			'wwwdata'         => '2026-12-14',
 		);

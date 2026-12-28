@@ -3,7 +3,7 @@
  * WebMCP: this site's MCP tools, registered in the visitor's browser.
  *
  * The MCP server answers agents that connect to it over HTTP. WebMCP is the other route: an agent
- * working inside a browser tab asks the page, through `document.modelContext`, which tools it
+ * working inside a browser tab asks the page, through `window.toolManager` (or the older `document.modelContext`), which tools it
  * offers. This class makes the page offer the same read-only tools the MCP server already has, by
  * reading their definitions from the server card and sending every call to the MCP endpoint. Nothing
  * here is a second implementation of a tool, so the browser and the server can never disagree about
@@ -438,6 +438,10 @@ class MMSAR_WebMCP {
 	/**
 	 * Prints the loader: a feature check that loads the bridge only where WebMCP exists.
 	 *
+	 * Looks for `window.toolManager` (the W3C draft since 2026-12-14) before `modelContext` (Chrome's
+	 * origin trial until version 166), and for the registerTool() method rather than the object. The
+	 * bridge chooses the same way, so both must change together.
+	 *
 	 * Where the browser has waitForToolsUntil() (Chrome 160), the loader also tells agents to wait
 	 * for the bridge, because the bridge registers its tools late: after it downloads and after it
 	 * fetches the server card. The loader runs in the footer, before DOMContentLoaded, which is
@@ -451,16 +455,24 @@ class MMSAR_WebMCP {
 		if ( is_admin() || is_feed() || is_robots() ) {
 			return;
 		}
-		$code = sprintf(
-			'(function(d,n){var m=d.modelContext||n.modelContext;if(!m||typeof m.registerTool!=="function")return;'
+		wp_print_inline_script_tag( self::loader_code(), array( 'id' => 'mmsar-webmcp' ) );
+	}
+
+	/**
+	 * The loader's JavaScript, with this site's addresses in it.
+	 *
+	 * @return string
+	 */
+	public static function loader_code() {
+		return sprintf(
+			'(function(w,d,n){var u=function(a){return a&&typeof a.registerTool==="function"?a:null;},m=u(w.toolManager)||u(d.modelContext)||u(n.modelContext);if(!m)return;'
 			. 'var s=d.createElement("script");s.src=%1$s;s.defer=true;s.setAttribute("data-endpoint",%2$s);s.setAttribute("data-card",%3$s);'
 			. 'if(typeof m.waitForToolsUntil==="function"){try{var w=m.waitForToolsUntil(new Promise(function(r){s.mmsarToolsReady=r;s.onerror=function(){r();};}));if(w&&typeof w.catch==="function")w.catch(function(){});}catch(e){}}'
-			. 'd.head.appendChild(s);})(document,navigator);',
+			. 'd.head.appendChild(s);})(window,document,navigator);',
 			wp_json_encode( esc_url_raw( self::script_url() ) ),
 			wp_json_encode( esc_url_raw( MMSAR_MCP::endpoint_url() ) ),
 			wp_json_encode( esc_url_raw( home_url( '/.well-known/mcp/server-card.json' ) ) )
 		);
-		wp_print_inline_script_tag( $code, array( 'id' => 'mmsar-webmcp' ) );
 	}
 
 	/**
@@ -522,11 +534,11 @@ class MMSAR_WebMCP {
 	 * The webmcp.json document.
 	 *
 	 * **No specification defines this file.** The WebMCP draft registers tools in the page through
-	 * `document.modelContext` and lists discovery as a non-goal; the files seen at this address in
+	 * `window.toolManager` (before 2026-12-14, `document.modelContext`) and lists discovery as a non-goal; the files seen at this address in
 	 * the wild disagree with each other. So the shape borrows from the nearest real vocabulary
 	 * rather than inventing one: the top level mirrors this site's own MCP server card (name, title,
-	 * description, version, websiteUrl), and each tool is the object `registerTool()` receives,
-	 * which is also an MCP Tool. Everything in it is a fact about what pages register, with the
+	 * description, version, websiteUrl), and each tool is the object `modelContext.registerTool()`
+	 * receives, which is also an MCP Tool; `toolManager` gets the same facts under its own key names. Everything in it is a fact about what pages register, with the
 	 * script that registers them and a pointer to the server-side equivalent. There is no version
 	 * field for the format itself, because there is no format to version. See the decisions log,
 	 * 1.58.0.
@@ -554,7 +566,8 @@ class MMSAR_WebMCP {
 			'version'       => MMSAR_VERSION,
 			'websiteUrl'    => home_url( '/' ),
 			'webmcp'        => array(
-				'api'           => 'document.modelContext',
+				// Preferred first. A page registers through the first one the browser has.
+				'api'           => array( 'window.toolManager', 'document.modelContext' ),
 				'script'        => self::script_url(),
 				'pages'         => 'all',
 				'specification' => self::SPEC_URL,

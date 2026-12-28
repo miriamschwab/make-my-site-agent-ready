@@ -9,6 +9,10 @@
 // "loader": the inline loader left a resolver on the script element. "browser": no resolver, and
 // document.modelContext has waitForToolsUntil(). "none": neither. Prints what was waited on and the
 // order in which tools became available and the promise settled.
+//
+// Any scenario may add "api": "modelContext" (the default), "toolManager", "both", or "decoy" (a page
+// global named toolManager without registerTool(), beside modelContext). "describe": true prints the
+// definitions each API received instead of calling a tool (tests/WebMcpToolManagerTest.php).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -16,6 +20,8 @@ import vm from 'node:vm';
 const scenario = JSON.parse(readFileSync(0, 'utf8'));
 const source = readFileSync(fileURLToPath(new URL('../assets/webmcp.js', import.meta.url)), 'utf8');
 
+const api = scenario.api || 'modelContext';
+const received = { toolManager: [], modelContext: [] };
 const tools = [];
 const events = [];
 const waits = [];
@@ -42,10 +48,15 @@ function registerTool(definition) {
   });
 }
 
-const modelContext = { registerTool };
-if (scenario.ready === 'browser') {
-  modelContext.waitForToolsUntil = (promise) => { waits.push({ via: 'browser', promise }); };
-}
+const makeApi = (name) => {
+  const object = { registerTool: (definition) => { received[name].push(definition); return registerTool(definition); } };
+  if (scenario.ready === 'browser') {
+    object.waitForToolsUntil = (promise) => { waits.push({ via: 'browser', promise }); };
+  }
+  return object;
+};
+const modelContext = api === 'toolManager' ? undefined : makeApi('modelContext');
+const toolManager = api === 'decoy' ? { tools: [] } : (api === 'modelContext' ? undefined : makeApi('toolManager'));
 const currentScript = { getAttribute: (key) => ({ 'data-endpoint': '/mcp', 'data-card': '/card' }[key] || null) };
 if (scenario.ready === 'loader') {
   currentScript.mmsarToolsReady = (promise) => { waits.push({ via: 'loader', promise }); };
@@ -62,6 +73,7 @@ function reply(status, body) {
 const controller = new AbortController();
 
 const context = {
+  window: { toolManager },
   document: {
     modelContext,
     currentScript
@@ -103,6 +115,8 @@ if (scenario.ready) {
 for (let i = 0; i < 20 && !tools.length; i++) await new Promise((r) => setImmediate(r));
 if (!tools.length) {
   process.stdout.write(JSON.stringify({ harness: 'no tool registered' }));
+} else if (scenario.describe) {
+  process.stdout.write(JSON.stringify(received));
 } else {
   const result = await tools[0].execute({ topic: 'x' }, { signal: controller.signal });
   process.stdout.write(JSON.stringify({ result }));

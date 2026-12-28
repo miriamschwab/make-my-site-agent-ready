@@ -162,7 +162,7 @@ final class WebMcpManifestTest extends TestCase {
 		$this->assertSame( 'mmsar-example-site', $doc['name'] );
 		$this->assertSame( 'Example Site', $doc['title'] );
 		$this->assertSame( MMSAR_VERSION, $doc['version'] );
-		$this->assertSame( 'document.modelContext', $doc['webmcp']['api'] );
+		$this->assertSame( array( 'window.toolManager', 'document.modelContext' ), $doc['webmcp']['api'] );
 		$this->assertSame( MMSAR_WebMCP::script_url(), $doc['webmcp']['script'] );
 		$this->assertStringContainsString( '/mmsar-webmcp/' . MMSAR_VERSION . '/bridge', $doc['webmcp']['script'] );
 		$this->assertSame( MMSAR_WebMCP::SPEC_URL, $doc['webmcp']['specification'] );

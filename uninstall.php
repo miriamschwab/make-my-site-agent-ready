@@ -52,6 +52,7 @@ delete_transient( 'mmsar_link_check_pending' );
 delete_transient( 'mmsar_link_check_token' );
 delete_transient( 'mmsar_agent_insights' );
 delete_transient( 'mmsar_agent_overview' );
+delete_transient( 'mmsar_agent_pages' );
 
 global $wpdb;
 

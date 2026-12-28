@@ -450,4 +450,25 @@ class MMSAR_Referrals {
 		}
 		return $out;
 	}
+
+	/**
+	 * People each assistant sent to one page.
+	 *
+	 * @param string $path  Path as stored: the permalink's, or '/' for the front page.
+	 * @param string $since First day to count, Y-m-d, or '' for all of them.
+	 * @return array<string, int> Assistant key => people, most first.
+	 */
+	public static function get_for_path( $path, $since = '' ) {
+		if ( ! self::table_exists() ) {
+			return array();
+		}
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reading this plugin's own table for an admin screen.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT assistant, SUM(hits) AS hits FROM %i WHERE path = %s AND day >= %s GROUP BY assistant ORDER BY hits DESC', self::table(), (string) $path, '' === $since ? '1970-01-01' : (string) $since ), ARRAY_A );
+		$out  = array();
+		foreach ( (array) $rows as $row ) {
+			$out[ (string) $row['assistant'] ] = (int) $row['hits'];
+		}
+		return $out;
+	}
 }

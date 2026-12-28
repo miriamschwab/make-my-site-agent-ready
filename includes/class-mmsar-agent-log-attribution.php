@@ -57,21 +57,34 @@ class MMSAR_Agent_Log_Attribution {
 	 * match on a bare product name: "ora" appears inside `collaboration`, which is a real page on
 	 * at least one site running this plugin.
 	 *
-	 * @return array[] Each: operator (string), ua (string, optional), path (string, optional).
+	 * `agent` is the whole stored agent value, matched exactly. A recognised scanner needs it: its
+	 * rows store the bare name, without the domain `ua` looks for. A name that is guarded in
+	 * MMSAR_Agent_Log::AGENT_DISCLOSURES is only ever stored bare after its domain was seen.
+	 *
+	 * @return array[] Each: operator (string), ua (string, optional), agent (string, optional), path (string, optional).
 	 */
 	public static function signatures() {
 		$defaults = array(
 			array(
 				'operator' => 'Ora',
 				'ua'       => 'ora.ai',
+				// Its own requests, whose full user-agent is stored as this label (1.80.0).
+				'agent'    => 'OraBot',
 				'path'     => '/__ora-404-probe-',
+			),
+			// Requests each scanned page under about 15 other crawlers' names by design, and says so
+			// at https://getbraille.dev/bot (1.80.0).
+			array(
+				'operator' => 'Braille',
+				'ua'       => 'getbraille.dev',
+				'agent'    => 'Braille',
 			),
 		);
 
 		/**
 		 * Filters the scanner signatures used to attribute forged crawler identities.
 		 *
-		 * @param array[] $signatures Each: operator, and one or both of ua / path.
+		 * @param array[] $signatures Each: operator, and one or more of ua / agent / path.
 		 */
 		$filtered = apply_filters( 'mmsar_agent_log_scanner_signatures', $defaults );
 
@@ -171,10 +184,15 @@ class MMSAR_Agent_Log_Attribution {
 			return '';
 		}
 
+		// Addresses are left out of the first pass. The path in `+https://example.com/bot` is a page,
+		// not a name, and it used to be picked as one: rows read "spoofed by bot" (until 1.80.0).
+		$named = preg_replace( '~\+?https?://[^\s;,()]+~i', ' ', $agent );
+		$named = is_string( $named ) ? $named : $agent;
+
 		// Product tokens, in order: the text before a version, wherever it sits in the string.
 		// Splitting on the comment punctuation too is what reaches the name inside `(compatible;
 		// Name/1.0; ...)`, which is where these names usually live.
-		$parts = preg_split( '~[\s/;(),]+~', $agent, -1, PREG_SPLIT_NO_EMPTY );
+		$parts = preg_split( '~[\s/;(),]+~', $named, -1, PREG_SPLIT_NO_EMPTY );
 		$parts = is_array( $parts ) ? $parts : array();
 
 		// 1. The token that announces automation.
@@ -234,6 +252,9 @@ class MMSAR_Agent_Log_Attribution {
 				continue;
 			}
 			if ( ! empty( $sig['ua'] ) && false !== strpos( $agent, strtolower( (string) $sig['ua'] ) ) ) {
+				return (string) $sig['operator'];
+			}
+			if ( ! empty( $sig['agent'] ) && strtolower( (string) $sig['agent'] ) === $agent ) {
 				return (string) $sig['operator'];
 			}
 			if ( ! empty( $sig['path'] ) && 0 === strpos( $detail, (string) $sig['path'] ) ) {

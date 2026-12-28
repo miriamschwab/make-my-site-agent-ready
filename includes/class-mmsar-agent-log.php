@@ -35,8 +35,13 @@ class MMSAR_Agent_Log {
 	 * 12 (1.77.0) adds `sig_check` and `sig_data`, a Web Bot Auth signature check
 	 * (MMSAR_Agent_Log_WBA). Additive; older rows read '' (not checked), and cannot be checked later,
 	 * because what was signed was never stored for them.
+	 *
+	 * 13 (1.80.0) adds an index on `detail`, which the Pages tab looks a page's visits up by.
+	 *
+	 * 14 (1.80.0) changes no column. It runs withhold_before_lists() again, because Epochal's list
+	 * gained a date.
 	 */
-	const DB_VERSION = 12;
+	const DB_VERSION = 14;
 
 	/**
 	 * How long a caller may go quiet before its next request counts as a new visit, in seconds.
@@ -656,6 +661,26 @@ class MMSAR_Agent_Log {
 		// Matching is case-insensitive, so `inetdex-bot` (documented) covers the `INETDEX-BOT` seen.
 		'WyszukiwarkaBot',
 		'inetdex-bot',
+		// Added 1.80.0 from the 2026-12-21 and 2026-12-28 bot watches (Miriam, 2026-12-28). Verified by
+		// a bundled address list: Mirendil Research's pretraining crawler (also signs), the Surfy open
+		// search engine, and DomainMetaData's domain profiler.
+		'MirendilBot',
+		'SurfyBot',
+		'DomainMetaDataBot',
+		// Verified by Web Bot Auth signature only, so `unverifiable` where checks are off: Cartographer's
+		// search crawler, Parallel's user-triggered fetcher (ShapBot's address list doesn't cover it),
+		// and the Thirty Dash feed reader.
+		'CartographerBot',
+		'Shap-User',
+		'ThirtyDash',
+		// Recognise only: a UC Berkeley research crawl whose address list changes with each crawl,
+		// Cloudflare Browser Run's crawl endpoint (acts for whoever calls it), Codeminute's search
+		// engine, the Braille readiness scanner, and a catalog of public A2A agents.
+		'pircrawl',
+		'CloudflareBrowserRenderingCrawler',
+		'WormT',
+		'Braille',
+		'OpenAgentRankBot',
 	);
 
 	/**
@@ -970,6 +995,25 @@ class MMSAR_Agent_Log {
 		'WyszukiwarkaBot'                     => self::CRAWLER_SEARCH,
 		// Also runs a DomainRank service from the same index; the crawl is search (Miriam, 2026-12-14).
 		'inetdex-bot'                         => self::CRAWLER_SEARCH,
+		// Docs: "open-web pretraining corpus curation".
+		'MirendilBot'                         => self::CRAWLER_AI_TRAINING,
+		// Docs: crawls for search, not for AI training.
+		'SurfyBot'                            => self::CRAWLER_SEARCH,
+		'CartographerBot'                     => self::CRAWLER_SEARCH,
+		'WormT'                               => self::CRAWLER_SEARCH,
+		// Docs: fetches on behalf of users, never to crawl.
+		'Shap-User'                           => self::CRAWLER_AI_ASSISTANT,
+		'Braille'                             => self::CRAWLER_SCANNER,
+		// Indexes agent cards, not web pages.
+		'OpenAgentRankBot'                    => self::CRAWLER_OTHER,
+		// A technology and topic profile of each domain, for a public domain database.
+		'DomainMetaDataBot'                   => self::CRAWLER_OTHER,
+		// Private information retrieval research; docs say no model training.
+		'pircrawl'                            => self::CRAWLER_OTHER,
+		// The purpose is the calling customer's, not Cloudflare's.
+		'CloudflareBrowserRenderingCrawler'   => self::CRAWLER_OTHER,
+		// A feed reader, like Feedly and Miniflux.
+		'ThirtyDash'                          => self::CRAWLER_OTHER,
 	);
 
 	/**
@@ -1063,6 +1107,10 @@ class MMSAR_Agent_Log {
 		// crawler could easily carry the same name. The domain is in the only form seen, well inside
 		// the first 80 characters.
 		'WyszukiwarkaBot'   => 'dianet.pro',
+		// Added 1.80.0. An ordinary word, and a short token. Each domain sits inside the first 80
+		// characters of the only form seen.
+		'Braille'           => 'getbraille.dev',
+		'WormT'             => 'wormt.codeminute.dev',
 	);
 
 	/**
@@ -1168,7 +1216,8 @@ class MMSAR_Agent_Log {
 			KEY client_type (client_type),
 			KEY visit (ip, logged_at),
 			KEY held (held, logged_at),
-			KEY sig_check (sig_check)
+			KEY sig_check (sig_check),
+			KEY detail (detail)
 			) {$collate};"
 		);
 
@@ -1178,15 +1227,15 @@ class MMSAR_Agent_Log {
 		if ( $previous > 0 && $previous < 9 ) {
 			self::recheck_failed();
 		}
-		if ( $previous > 0 && $previous < 10 ) {
+		if ( $previous > 0 && $previous < 14 ) {
 			self::withhold_before_lists();
 		}
 	}
 
 	/**
-	 * Turns `failed` rows logged before their judging list existed into `unverifiable` (schema 10).
+	 * Turns `failed` rows logged before their judging list existed into `unverifiable`.
 	 *
-	 * One-time correction for 1.73.0-dev.3. Re-check deliberately never rewrites a `failed`, so rows
+	 * Runs once on update to a schema where a list gained a date: 10 (Keenable) and 14 (Epochal). Re-check deliberately never rewrites a `failed`, so rows
 	 * judged by 1.73.0-dev.2 against Keenable's list, from before Keenable published it, would stay
 	 * accused. apply_verdict() withholds those from now on; this applies the same rule to the rows
 	 * already written, and to nothing else: only `failed` rows of an agent whose list carries a date
@@ -1444,8 +1493,12 @@ class MMSAR_Agent_Log {
 	 * browser and HTTP-client addresses are checked in PHP and the matching ones handed to SQL.
 	 * Addresses never contain a comma, so they go to FIND_IN_SET as themselves.
 	 *
-	 * @param array $filters Keys 'verdicts', 'clients', 'categories', 'crawlers', 'signals', each an array of values.
-	 * @return array{verdicts: string, clients: string, also_surface: string, categories: string, crawlers: string, signals: string, cloud_ips: string}
+	 * Two filters take a single value (1.80.0): `path` keeps one page's requests in every form the
+	 * log stores them in, and `bot` one bot's by the name the Pages tab lists it under. `bot` is
+	 * narrower than a crawler category, so it replaces that filter when both are given.
+	 *
+	 * @param array $filters Keys 'verdicts', 'clients', 'categories', 'crawlers', 'signals', each an array of values, and 'path' and 'bot', strings.
+	 * @return array{verdicts: string, clients: string, also_surface: string, categories: string, crawlers: string, path: string, signals: string, cloud_ips: string}
 	 */
 	private static function normalize_filters( $filters ) {
 		$filters = is_array( $filters ) ? $filters : array();
@@ -1512,12 +1565,16 @@ class MMSAR_Agent_Log {
 			$crawlers = array();
 		}
 
+		$path = isset( $filters['path'] ) ? (string) $filters['path'] : '';
+		$bot  = isset( $filters['bot'] ) ? (string) $filters['bot'] : '';
+
 		return array(
 			'verdicts'     => implode( ',', $verdicts ),
 			'clients'      => implode( ',', $clients ),
 			'also_surface' => $also_surface,
 			'categories'   => implode( ',', $categories ),
-			'crawlers'     => $crawlers ? self::crawler_filter_hashes( $crawlers ) : '',
+			'crawlers'     => '' !== $bot ? self::bot_filter_hashes( $bot ) : ( $crawlers ? self::crawler_filter_hashes( $crawlers ) : '' ),
+			'path'         => '' !== $path ? MMSAR_Agent_Pages::hashes( $path ) : '',
 			'signals'      => implode( ',', $signals ),
 			'cloud_ips'    => in_array( MMSAR_Agent_Log_Signals::CLOUD, $signals, true ) ? self::cloud_filter_ips() : '',
 		);
@@ -1594,6 +1651,22 @@ class MMSAR_Agent_Log {
 	}
 
 	/**
+	 * The stored agent values that belong to one bot, as crawler_filter_hashes() returns them.
+	 *
+	 * @param string $bot Name, as MMSAR_Agent_Pages::bot_name() gives it.
+	 * @return string Comma-joined hashes, or 'none'.
+	 */
+	private static function bot_filter_hashes( $bot ) {
+		$hashes = array();
+		foreach ( self::distinct_agents() as $agent ) {
+			if ( MMSAR_Agent_Pages::bot_name( $agent ) === $bot ) {
+				$hashes[] = md5( $agent );
+			}
+		}
+		return $hashes ? implode( ',', $hashes ) : 'none';
+	}
+
+	/**
 	 * Every distinct agent value in the log, memoized for the request.
 	 *
 	 * A few hundred values on a busy site, which is what makes categorising them in PHP cheap.
@@ -1641,6 +1714,7 @@ class MMSAR_Agent_Log {
 				             WHEN surface LIKE %s THEN 'notfound'
 				             ELSE 'docs' END, %s ) > 0 )
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
+				  AND ( %s = '' OR FIND_IN_SET( MD5( SUBSTRING_INDEX( detail, '?', 1 ) ), %s ) > 0 OR ( surface = %s AND FIND_IN_SET( MD5( SUBSTRING_INDEX( SUBSTRING_INDEX( arguments, 'url=', -1 ), ' ', 1 ) ), %s ) > 0 ) )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
 				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
@@ -1668,6 +1742,10 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['path'],
+				$f['path'],
+				$cat['mcp'],
+				$f['path'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -1708,6 +1786,7 @@ class MMSAR_Agent_Log {
 				             WHEN surface LIKE %s THEN 'notfound'
 				             ELSE 'docs' END, %s ) > 0 )
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
+				  AND ( %s = '' OR FIND_IN_SET( MD5( SUBSTRING_INDEX( detail, '?', 1 ) ), %s ) > 0 OR ( surface = %s AND FIND_IN_SET( MD5( SUBSTRING_INDEX( SUBSTRING_INDEX( arguments, 'url=', -1 ), ' ', 1 ) ), %s ) > 0 ) )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
 				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
@@ -1734,6 +1813,10 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['path'],
+				$f['path'],
+				$cat['mcp'],
+				$f['path'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -2010,6 +2093,7 @@ class MMSAR_Agent_Log {
 				             WHEN surface LIKE %s THEN 'notfound'
 				             ELSE 'docs' END, %s ) > 0 )
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
+				  AND ( %s = '' OR FIND_IN_SET( MD5( SUBSTRING_INDEX( detail, '?', 1 ) ), %s ) > 0 OR ( surface = %s AND FIND_IN_SET( MD5( SUBSTRING_INDEX( SUBSTRING_INDEX( arguments, 'url=', -1 ), ' ', 1 ) ), %s ) > 0 ) )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
 				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
@@ -2040,6 +2124,10 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['path'],
+				$f['path'],
+				$cat['mcp'],
+				$f['path'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -3052,6 +3140,7 @@ class MMSAR_Agent_Log {
 				             WHEN surface LIKE %s THEN 'notfound'
 				             ELSE 'docs' END, %s ) > 0 )
 				  AND ( %s = '' OR FIND_IN_SET( MD5( agent ), %s ) > 0 )
+				  AND ( %s = '' OR FIND_IN_SET( MD5( SUBSTRING_INDEX( detail, '?', 1 ) ), %s ) > 0 OR ( surface = %s AND FIND_IN_SET( MD5( SUBSTRING_INDEX( SUBSTRING_INDEX( arguments, 'url=', -1 ), ' ', 1 ) ), %s ) > 0 ) )
 				  AND ( %s = ''
 				        OR ( FIND_IN_SET( 'signed', %s ) > 0 AND signature_agent <> '' )
 				        OR ( FIND_IN_SET( 'ans', %s ) > 0 AND ans_name <> '' )
@@ -3080,6 +3169,10 @@ class MMSAR_Agent_Log {
 				$f['categories'],
 				$f['crawlers'],
 				$f['crawlers'],
+				$f['path'],
+				$f['path'],
+				$cat['mcp'],
+				$f['path'],
 				$f['signals'],
 				$f['signals'],
 				$f['signals'],
@@ -4029,7 +4122,7 @@ class MMSAR_Agent_Log {
 	 * @param string $detail Raw detail value.
 	 * @return string Value that fits the column.
 	 */
-	private static function fit_detail( $detail ) {
+	public static function fit_detail( $detail ) {
 		$detail = (string) $detail;
 		if ( mb_strlen( $detail ) <= 190 ) {
 			return $detail;

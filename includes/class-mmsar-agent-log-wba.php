@@ -113,6 +113,10 @@ class MMSAR_Agent_Log_WBA {
 	 * between 2026-12-11 and 2026-12-12 named it, and its directory answered on 2026-12-12 with one
 	 * Ed25519 key. Epochal-User is documented but has never been seen, so only Epochal-Search is
 	 * confirmed by it.
+	 *
+	 * Four were added in 1.80.0. On 2026-12-28 each origin was the one its bot's signed requests named
+	 * on the live log, and each directory answered with Ed25519 keys. Shap-User has its own origin,
+	 * apart from ShapBot's, so neither signer confirms the other.
 	 */
 	const OPERATORS = array(
 		'https://chatgpt.com'              => array( 'ChatGPT-User' ),
@@ -134,6 +138,10 @@ class MMSAR_Agent_Log_WBA {
 		'https://parallaxsearch.com'       => array( 'SojournerBot' ),
 		'https://agenticweb.wiki'          => array( 'agenticweb-probe' ),
 		'https://crawler.epochal.com'      => array( 'Epochal-Search' ),
+		'https://crawler.mirendil.dev'     => array( 'MirendilBot' ),
+		'https://cartographer.so'          => array( 'CartographerBot' ),
+		'https://shap-user.parallel.ai'    => array( 'Shap-User' ),
+		'https://my.thirtydash.app'        => array( 'ThirtyDash' ),
 	);
 
 	/**

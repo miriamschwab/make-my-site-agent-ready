@@ -2600,26 +2600,85 @@ return array(
 	// Anthropic's hosted browser — Claude-Agent only. Added 1.73.0.
 	//
 	// Read from a SAIL file (application/sail+toml, draft-kelley-webbotauth-sail-00), parsed as TOML:
-	// the `Claude-Agent` service's prefix sets, here the one set `agentic-browser-use` (10 single IPv4
-	// addresses, no IPv6, `exclusive = true`; the service is `exhaustive = true`; file modified
-	// 2026-11-14, which added one address inside Anthropic's outbound /20; that address verifies
-	// Claude-Agent only from here, since `anthropic-outbound` stays scoped to Claude-User). Kept apart from `anthropic` and `anthropic-outbound`, which are documented for
-	// other agents. The file says `expires_after = 3600`: Anthropic expects an hourly re-read, and a
-	// bundled copy goes stale faster than any other list here. Accepted by Miriam on 2026-11-10.
+	// the `Claude-Agent` service's prefix sets, here the one set `agentic-browser-use` (68 entries,
+	// 162 IPv4 addresses, no IPv6, `exclusive = true`; the service is `exhaustive = true`; file
+	// modified 2026-12-23, up from 10 addresses on 2026-11-30, none withdrawn). The file's other two
+	// sets, `crawling` and `crawling-web-fetch`, belong to other services and are not read here. Kept
+	// apart from `anthropic` and `anthropic-outbound`, which are documented for other agents. The file
+	// says `expires_after = 3600`: Anthropic expects an hourly re-read, and a bundled copy goes stale
+	// faster than any other list here. Accepted by Miriam on 2026-11-10.
 	// Source: https://claude.com/.well-known/sail.
 	'anthropic-agent'    => array(
-		'captured' => '2026-11-30',
+		'captured' => '2026-12-28',
 		'v4'       => array(
+			'34.27.226.157/32',
+			'34.28.61.235/32',
+			'34.29.102.120/32',
+			'34.29.203.212/32',
 			'34.31.25.14/32',
+			'34.31.137.78/32',
+			'34.42.69.222/32',
+			'34.44.223.19/32',
+			'34.46.30.34/32',
+			'34.55.36.247/32',
+			'34.57.207.183/32',
+			'34.58.66.81/32',
+			'34.59.145.199/32',
+			'34.59.182.128/32',
 			'34.60.73.195/32',
+			'34.61.163.125/32',
+			'34.61.190.66/32',
+			'34.63.68.49/32',
+			'34.66.140.38/32',
 			'34.66.255.143/32',
 			'34.67.187.248/32',
 			'34.68.65.207/32',
+			'34.68.82.238/32',
+			'34.68.107.159/32',
+			'34.69.31.131/32',
 			'34.70.177.231/32',
+			'34.70.237.116/32',
+			'34.71.48.211/32',
 			'34.71.122.171/32',
+			'34.71.184.131/32',
+			'34.72.159.41/32',
+			'34.72.182.152/32',
+			'34.121.187.210/32',
+			'34.122.81.133/32',
+			'34.123.121.245/32',
+			'34.123.136.126/32',
+			'34.123.155.247/32',
+			'34.132.87.226/32',
+			'34.135.170.31/32',
 			'34.171.207.92/32',
+			'34.173.160.231/32',
+			'35.192.5.137/32',
+			'35.192.250.119/32',
+			'35.193.153.136/32',
+			'35.202.185.39/32',
+			'35.223.1.109/32',
+			'35.224.193.113/32',
+			'35.225.109.0/32',
+			'35.238.4.124/32',
+			'35.238.18.75/32',
+			'35.238.220.6/32',
+			'35.253.47.110/32',
+			'104.155.151.33/32',
+			'104.197.132.70/32',
+			'104.197.251.118/32',
 			'136.71.21.147/32',
+			'136.111.126.195/32',
+			'136.112.51.247/32',
+			'136.112.162.37/32',
+			'136.112.250.199/32',
+			'136.113.65.222/32',
+			'136.113.104.86/32',
+			'136.114.50.187/32',
+			'136.114.243.224/32',
+			'136.115.198.245/32',
 			'153.61.208.16/32',
+			'153.61.208.64/26',
+			'153.61.208.128/27',
 		),
 		'v6'       => array(),
 	),
@@ -3316,32 +3375,39 @@ return array(
 		),
 		'v6'       => array(),
 	),
-	// Apryco — AprycoBot (1.77.0). One single address since 2026-12-14: ips.json (creationTime
-	// 2026-12-09) dropped three of the four captured on 2026-12-07, and Apryco's bot page now says it
-	// connects only from the one kept. The three dropped ones reverse to generic hosting names now,
-	// so the apryco.com suffix in VERIFY_HOSTS doesn't cover them either. All 5 AprycoBot rows on the
-	// live log (verified, 2026-12-01 and 04) come from the kept address. Apryco also signs with Web
-	// Bot Auth (https://apryco.com is on the signer list).
+	// Apryco — AprycoBot (1.77.0). Three single addresses on 2026-12-28 (creationTime 2026-12-22): the
+	// one kept since 2026-12-14 and two new ones. Three others were withdrawn on 2026-12-09 and
+	// reverse to generic hosting names now, so the apryco.com suffix in VERIFY_HOSTS doesn't cover
+	// them either. Apryco also signs with Web Bot Auth (https://apryco.com is on the signer list).
 	// Source: https://apryco.com/bot/ips.json.
 	'apryco'             => array(
-		'captured' => '2026-12-14',
+		'captured' => '2026-12-28',
 		'v4'       => array(
 			'46.4.88.87/32',
+			'78.18.32.166/32',
+			'78.18.45.7/32',
 		),
 		'v6'       => array(),
 	),
-	// Epochal — Epochal-Search (1.77.0). Four single addresses, re-read raw on 2026-12-08
-	// (creationTime 2026-11-26), unchanged from the 2026-12-07 bot watch, where all four logged
-	// addresses were inside. No reverse DNS on any of them. Epochal-User is documented separately
-	// with no published check and is not recognised.
+	// Epochal — Epochal-Search (1.77.0). Nine single addresses on 2026-12-28 (creationTime 2026-12-23),
+	// up from four on 2026-12-08, none withdrawn. No reverse DNS documented. Epochal-User is
+	// documented separately with no published check and is not recognised. `since`: the earliest
+	// creationTime seen on the list is 2026-11-26 (read 2026-12-07), so earlier requests from other
+	// addresses can't be judged by it. See MMSAR_Agent_Log_Verify::list_since().
 	// Source: https://crawler.epochal.com/crawler/epochal-search.json.
 	'epochal'            => array(
-		'captured' => '2026-12-07',
+		'captured' => '2026-12-28',
+		'since'    => '2026-11-26 00:00:00',
 		'v4'       => array(
 			'129.153.73.166/32',
 			'144.24.14.84/32',
 			'161.153.35.148/32',
 			'129.153.206.251/32',
+			'144.24.55.68/32',
+			'161.153.125.223/32',
+			'161.153.8.3/32',
+			'161.153.107.238/32',
+			'132.226.90.138/32',
 		),
 		'v6'       => array(),
 	),
@@ -3380,5 +3446,109 @@ return array(
 			'51.159.13.200/32',
 		),
 		'v6'       => array(),
+	),
+	// Mirendil Research — MirendilBot (1.80.0). Google's format. Read raw on 2026-12-28 (creationTime
+	// 2026-12-24): 40 single IPv4 addresses, with all three logged addresses inside. It also signs with
+	// Web Bot Auth. Its reverse DNS forward-confirms but is undocumented, so there is no suffix.
+	// Source: https://crawler.mirendil.dev/ips.json.
+	'mirendil'           => array(
+		'captured' => '2026-12-28',
+		'v4'       => array(
+			'35.206.105.55/32',
+			'35.206.106.200/32',
+			'35.206.124.123/32',
+			'35.208.69.15/32',
+			'35.208.100.103/32',
+			'35.208.108.179/32',
+			'35.208.114.173/32',
+			'35.208.118.165/32',
+			'35.208.119.208/32',
+			'35.208.133.33/32',
+			'35.208.156.88/32',
+			'35.208.179.253/32',
+			'35.208.187.169/32',
+			'35.208.214.72/32',
+			'35.208.214.81/32',
+			'35.208.218.73/32',
+			'35.208.236.33/32',
+			'35.208.240.95/32',
+			'35.208.241.142/32',
+			'35.209.0.167/32',
+			'35.209.13.83/32',
+			'35.209.17.156/32',
+			'35.209.23.213/32',
+			'35.209.30.9/32',
+			'35.209.33.243/32',
+			'35.209.41.169/32',
+			'35.209.61.55/32',
+			'35.209.64.142/32',
+			'35.209.85.44/32',
+			'35.209.89.12/32',
+			'35.209.89.134/32',
+			'35.209.107.131/32',
+			'35.209.114.240/32',
+			'35.209.133.166/32',
+			'35.209.166.210/32',
+			'35.209.178.155/32',
+			'35.209.192.98/32',
+			'35.209.198.33/32',
+			'35.209.233.152/32',
+			'35.209.251.9/32',
+		),
+		'v6'       => array(),
+	),
+	// Surfy — SurfyBot (1.80.0). Google's format. Read raw on 2026-12-28 (creationTime 2026-12-08): one
+	// IPv4 and one IPv6 address, and Surfy says a request from anywhere else isn't SurfyBot. The one
+	// logged address was inside. Reverse DNS is undocumented, so there is no suffix.
+	// Source: https://surfy.one/surfybot.json.
+	'surfy'              => array(
+		'captured' => '2026-12-28',
+		'v4'       => array(
+			'199.127.61.204/32',
+		),
+		'v6'       => array(
+			'2605:9880:300:700:11b:860:11:3ef/128',
+		),
+	),
+	// DomainMetaData — DomainMetaDataBot (1.80.0). A list in the page's HTML, not a file, read raw on
+	// 2026-12-28: 15 IPv4 and 15 IPv6 single addresses, and the page says all crawler traffic comes
+	// from one of them. The one logged address was inside. Reverse DNS is the hosts' generic names.
+	// Source: https://domainmetadata.com/bot.
+	'domainmetadata'     => array(
+		'captured' => '2026-12-28',
+		'v4'       => array(
+			'147.135.215.71/32',
+			'51.68.234.80/32',
+			'87.106.76.123/32',
+			'213.165.65.96/32',
+			'152.53.241.192/32',
+			'57.131.13.33/32',
+			'198.27.69.108/32',
+			'198.27.69.205/32',
+			'148.113.44.188/32',
+			'74.208.119.54/32',
+			'154.53.63.198/32',
+			'15.235.187.136/32',
+			'51.161.130.132/32',
+			'152.53.110.112/32',
+			'57.128.223.7/32',
+		),
+		'v6'       => array(
+			'2001:41d0:303:7147::1/128',
+			'2001:41d0:303:7b50::1/128',
+			'2a00:da00:f404:f300::1/128',
+			'2001:ba0:2b4:5b00::1/128',
+			'2a0a:4cc0:2000:89c2:54af:5cff:fe8b:667a/128',
+			'2001:41d0:2005:100::c6/128',
+			'2607:5300:60:1e6c::1/128',
+			'2607:5300:60:1ecd::1/128',
+			'2402:1f00:8303:100::907/128',
+			'2607:f1c0:f085:4d00::1/128',
+			'2605:a141:3015:5569::1/128',
+			'2402:1f00:8000:800::4024/128',
+			'2402:1f00:8100:400::1b4e/128',
+			'2a0a:4cc0:80:3fc2:3452:31ff:fef6:49ed/128',
+			'2001:41d0:601:1100::1092/128',
+		),
 	),
 );
