@@ -50,7 +50,7 @@ jobs:
 
       - name: Semgrep SAST (PHP security)
         run: |
-          pip install --quiet semgrep==1.189.0
+          pip install --quiet semgrep==1.190.0
           # Scan a copy at wp-content/plugins/<slug>, as on a real site: p/php's
           # wp-ssrf-audit rule only runs on paths under wp-content/plugins/. Semgrep
           # matches a rule's paths below the scan root, so scan the folder ABOVE
