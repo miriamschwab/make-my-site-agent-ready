@@ -253,7 +253,8 @@ class MMSAR_Endpoints {
 			// security.txt, so fall back to the admin email, which always exists.
 			$contact = 'mailto:' . get_option( 'admin_email' );
 		}
-		$expires = gmdate( 'Y-m-d\T00:00:00.000\Z', strtotime( '+1 year' ) );
+		// RFC 9116 recommends an Expires date less than a year away, so stay a month inside it.
+		$expires = gmdate( 'Y-m-d\T00:00:00.000\Z', strtotime( '+11 months' ) );
 		return "Contact: {$contact}\nExpires: {$expires}\nPreferred-Languages: en\n";
 	}
 

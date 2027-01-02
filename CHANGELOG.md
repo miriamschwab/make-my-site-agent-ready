@@ -2,6 +2,10 @@
 
 All notable changes to Make My Site Agent-Ready.
 
+## 1.80.1 — 2027-01-02
+
+- Fixed: the generated security.txt set its Expires date a full year ahead. RFC 9116 recommends less than a year, so it is now 11 months ahead. The date still moves forward by itself.
+
 ## 1.80.0 — 2026-12-28
 
 - New: a Pages tab on the Agent Log. Type a page's path, full address or title and see who visited it over the last 30 days, 90 days or everything on record: how many AI agents and how often, a chart of people, agents and other bots, and each bot with its purpose, how far its identity is confirmed, whether it read the HTML page, the Markdown version, the JSON-LD version or came through the MCP server, and when it last visited. Beside that: what agents can read on the page, people AI assistants sent to it, and requests that found nothing. The tab opens on the ten pages AI agents visited most in the last 30 days. All the forms the log stores one page in count as that page.
